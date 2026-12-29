@@ -17,7 +17,7 @@ bash scripts/build-plugin.sh ./plugins/hello-demo
 switchblade ext install ./plugins/hello-demo
 ```
 
-Or build and install one of the four included example plugins (or a GitHub release carrying
+Or build and install one of the five included plugins (or a GitHub release carrying
 `switchblade.toml` and its `.wasm` asset):
 
 ```sh
@@ -55,6 +55,7 @@ Included examples under `plugins/`:
 | `plugins/uuid` | `paste` (`no-view`), `generate` (`view`), `inline` (`inline`) | `std.Uuid.v4()`, gesture-gated paste, host-filtered list, inline Root search, `plugin.Store` |
 | `plugins/hackernews` | `top` (`view`), widget `top-story` | Live `plugin.Http` search with cancel, `std.json`, split-pane list, Root widget card |
 | `plugins/github` | `prs` (`view`) | Host-injected `Authorization` secret header, masked `FormField.Secret`, `Back` |
+| `plugins/youtube-music` | `search` (`view`), `songs` (`inline`) | POST with a response field mask, fuel-bounded typed JSON decoding, inline Root search that keeps non-song text local |
 
 ## Writing a plugin
 

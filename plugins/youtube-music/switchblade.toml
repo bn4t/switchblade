@@ -1,0 +1,25 @@
+schema = 2
+abi = 1
+slug = "youtube-music"
+title = "YouTube Music"
+version = "0.2.0"
+icon = "music.note"
+tint = "red"
+wasm = "plugin.wasm"
+
+[capabilities]
+http = ["music.youtube.com"]
+clipboard = "write"
+notify = true
+open = ["https://"]
+
+[[commands]]
+name = "search"
+title = "Search YouTube Music"
+mode = "view"
+keywords = ["ytm", "youtube", "music", "song", "track", "play"]
+
+[[commands]]
+name = "songs"
+title = "YouTube Music Songs in Search"
+mode = "inline"

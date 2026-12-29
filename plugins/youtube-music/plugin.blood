@@ -1,0 +1,277 @@
+/// YouTube Music song search: type a track, press Return to play it on music.youtube.com.
+/// `search` is a full view; `songs` adds the top matches to the launcher's main search.
+///
+/// Uses the search endpoint behind the YouTube Music web app. It needs no account or key, but it is
+/// undocumented, so every view keeps an action that opens the same search on the website.
+namespace youtube_music
+
+priv const SEARCH_URL: str = "https://music.youtube.com/youtubei/v1/search"
+priv const WATCH_URL: str = "https://music.youtube.com/watch"
+priv const WEB_SEARCH_URL: str = "https://music.youtube.com/search"
+priv const CLIENT_VERSION: str = "1.20261201.01.00"
+/// The web app's own "Songs" filter chip: leaves out videos, albums, artists, and playlists.
+priv const SONGS_FILTER: str = "EgWKAQIIAWoKEAkQBRAKEAMQBA=="
+/// Ask for the video ID and text columns only: about 9 KB instead of 195 KB, which keeps parsing
+/// inside the sandbox's per-event fuel budget.
+priv const ROW_PATH: str = "contents.tabbedSearchResultsRenderer.tabs.tabRenderer.content.sectionListRenderer.contents.musicShelfRenderer.contents.musicResponsiveListItemRenderer"
+priv const RUNS_PATH: str = "flexColumns.musicResponsiveListItemFlexColumnRenderer.text.runs.text"
+priv const COLUMN_SEPARATOR: str = " • "
+/// Wait for a pause in typing before searching.
+priv const TYPING_PAUSE_MS: u32 = 200
+/// Main-search limits: a few rows under the normal results, and only for text that could be a song.
+priv const INLINE_MAX_SONGS: u64 = 3
+priv const INLINE_MIN_CHARS: u64 = 3
+priv const INLINE_MAX_CHARS: u64 = 60
+priv const INLINE_MAX_WORD: u64 = 24
+
+pub struct Song {
+    pub id: str
+    pub title: str
+    pub artist: str
+    pub album: str
+    pub duration: str
+}
+
+pub struct State {
+    pub inline: bool = false
+    pub query: str = ""
+    pub songs: Vec<Song> = []
+    pub typing: Option<plugin.TimerId> = .None
+    pub in_flight: Option<plugin.ReqId> = .None
+    pub loading: bool = false
+    pub error: str = ""
+}
+
+/// Every result row is the value of this key.
+priv const ROW_KEY: str = "\"musicResponsiveListItemRenderer\":"
+/// Stop reading rows with this much fuel left. A row costs about 200,000 and running out would
+/// crash the plugin; rows arrive most relevant first, so a huge response only loses its tail.
+priv const FUEL_RESERVE: u64 = 800_000
+
+// The parts of a result row this plugin reads. Missing parts decode as empty.
+@derive(std.Json) priv struct Run { text: str = "" }
+@derive(std.Json) priv struct Runs { runs: Vec<Run> = [] }
+@derive(std.Json) priv struct ColumnText { text: Runs = Runs {} }
+@derive(std.Json) priv struct Column { @std.Json(rename: "musicResponsiveListItemFlexColumnRenderer") column: ColumnText = ColumnText {} }
+@derive(std.Json) priv struct RowData { @std.Json(rename: "videoId") video_id: str = "" }
+@derive(std.Json) priv struct Row {
+    @std.Json(rename: "playlistItemData") data: RowData = RowData {}
+    @std.Json(rename: "flexColumns") columns: Vec<Column> = []
+}
+
+/// The joined text of a row's flex column, or "" when it is missing.
+priv fn column_text(row: Row, index: u64) -> str {
+    if index >= row.columns.len() { return "" }
+    let out = std.bytes.Bytes.with_capacity(64)
+    for run in row.columns[index].column.text.runs { out.push_str(run.text) }
+    std.text.from_utf8_lossy(out)
+}
+
+/// Read one result row. Its second column is `artist • album • duration`; singles can omit the album.
+priv fn parse_song(row: Row) -> Option<Song> {
+    let title = std.text.trim(column_text(row, 0)).clone()
+    if row.data.video_id.is_empty() || title.is_empty() { return .None }
+    let parts = std.text.split(column_text(row, 1), COLUMN_SEPARATOR)
+    let n = parts.len()
+    .Some(Song {
+        id: row.data.video_id.clone(),
+        title,
+        artist: if n > 0 { parts[0].clone() } else { "" },
+        album: if n > 2 { parts[1].clone() } else { "" },
+        duration: if n > 1 { parts[n - 1].clone() } else { "" },
+    })
+}
+
+/// Read the songs in a search response, row by row, while fuel lasts.
+priv fn parse_songs(body: [u8]) -> Result<Vec<Song>, str> needs { plugin.Budget } {
+    let text = (try std.bytes.to_str(body)).ok() ?? return .Err("YouTube Music sent an unreadable response")
+    if !std.text.contains(text, "\"tabbedSearchResultsRenderer\"") { return .Err("YouTube Music changed its search response") }
+    let out: Vec<Song> = []
+    let at: u64 = 0
+    while plugin.Budget.remaining() > FUEL_RESERVE {
+        at = std.text.find_sub_in(text, at, text.len(), ROW_KEY) ?? break
+        at = at + ROW_KEY.len()
+        let row: Row = match try Row.from_json(body, mut at) {
+            .Ok(parsed) => parsed,
+            .Err(bad) => return .Err("YouTube Music sent an unreadable response: ${bad.format()}"),
+        }
+        if parse_song(row) is .Some(song) { out.push(move song) }
+    }
+    .Ok(move out)
+}
+
+pub fn request_body(query: str) -> str {
+    let quoted = std.json.encode<str>(query)
+    "{\"context\":{\"client\":{\"clientName\":\"WEB_REMIX\",\"clientVersion\":\"$CLIENT_VERSION\",\"hl\":\"en\"}},\"query\":$quoted,\"params\":\"$SONGS_FILTER\"}"
+}
+
+pub fn song_url(id: str) -> str {
+    plugin.append_query_params(WATCH_URL, [plugin.QueryParam { name: "v", value: id.clone() }])
+}
+
+pub fn web_search_url(query: str) -> str {
+    plugin.append_query_params(WEB_SEARCH_URL, [plugin.QueryParam { name: "q", value: query.clone() }])
+}
+
+priv fn stop_pending(mut s: State) needs { plugin.Http, plugin.Timer } {
+    if s.typing is .Some(timer) { plugin.Timer.cancel(timer) }
+    if s.in_flight is .Some(request) { plugin.Http.cancel(request) }
+    s.typing = .None
+    s.in_flight = .None
+    s.loading = false
+}
+
+priv fn start_search(mut s: State) needs { plugin.Http, plugin.Timer } {
+    stop_pending(mut s)
+    if s.query.is_empty() { return }
+    let request = plugin.HttpRequest {
+        method: "POST",
+        url: SEARCH_URL,
+        query: [plugin.QueryParam { name: "prettyPrint", value: "false" }],
+        headers: [
+            plugin.Header { name: "Content-Type", value: "application/json" },
+            plugin.Header { name: "X-Goog-FieldMask", value: "$ROW_PATH.playlistItemData.videoId,$ROW_PATH.$RUNS_PATH" },
+        ],
+        body: std.bytes.of_str(request_body(s.query)),
+    }
+    match try plugin.Http.send(request) {
+        .Ok(id) => {
+            s.in_flight = .Some(id)
+            s.loading = true
+            s.error = ""
+        }
+        .Err(err) => s.error = err.message("Couldn't search YouTube Music"),
+    }
+}
+
+/// Take a new query and search once typing pauses.
+priv fn set_query(mut s: State, text: str) needs { plugin.Http, plugin.Timer } {
+    let query = std.text.trim(text).clone()
+    if query == s.query { return }
+    stop_pending(mut s)
+    s.query = query
+    s.error = ""
+    if s.query.is_empty() {
+        s.songs = []
+        return
+    }
+    match try plugin.Timer.after(TYPING_PAUSE_MS) {
+        .Ok(timer) => {
+            s.typing = .Some(timer)
+            s.loading = true
+        }
+        .Err(_) => start_search(mut s),
+    }
+}
+
+/// True when main-search text could be a song or artist. Everything else stays on this computer:
+/// links, paths, email addresses, sums, and long unbroken strings such as keys and tokens.
+pub fn could_be_song(query: str) -> bool {
+    if query.len() < INLINE_MIN_CHARS || query.len() > INLINE_MAX_CHARS { return false }
+    let word: u64 = 0
+    let has_letter = false
+    for i in 0..query.len() {
+        let b = query.byte(i)
+        if b == '/' || b == '\\' || b == '@' || b == '=' || b == '~' || b == '{' || b == '<' { return false }
+        if b >= 0x80 || (std.text.is_ascii_alnum(b) && !(b >= '0' && b <= '9')) { has_letter = true }
+        word = if b == ' ' { 0 } else { word + 1 }
+        if word > INLINE_MAX_WORD && b < 0x80 { return false }
+    }
+    has_letter
+}
+
+/// Search straight away: the launcher already waits for a pause before it sends main-search text.
+priv fn set_inline_query(mut s: State, text: str) needs { plugin.Http, plugin.Timer } {
+    let query = std.text.trim(text).clone()
+    if query == s.query { return }
+    stop_pending(mut s)
+    s.songs = []
+    s.query = query
+    if could_be_song(s.query) { start_search(mut s) }
+}
+
+priv fn open_url(mut s: State, url: str) needs { plugin.Shell } {
+    match try plugin.Shell.open(url) {
+        .Ok(_) => plugin.Shell.close(),
+        .Err(err) => s.error = err.message("Couldn't open YouTube Music"),
+    }
+}
+
+pub fn on(mut s: State, ev: plugin.Event) needs { plugin.Http, plugin.Timer, plugin.Shell, plugin.Clipboard, plugin.Notify, plugin.Budget } {
+    match ev {
+        .Launch { trigger, .. } => {
+            s.inline = trigger is .Inline { .. }
+            s.query = match trigger { .Command { arg, .. } => std.text.trim(arg).clone(), _ => "" }
+            start_search(mut s)
+        }
+        .Query { text, composing } => {
+            if composing { return }
+            if s.inline { set_inline_query(mut s, text) } else { set_query(mut s, text) }
+        }
+        .Tick { id, .. } => {
+            if s.typing == .Some(id) { start_search(mut s) }
+        }
+        .HttpDone { id, result } => {
+            if s.in_flight != .Some(id) { return }
+            s.in_flight = .None
+            s.loading = false
+            match result {
+                .Ok(response) if response.status == 200 => match parse_songs(response.body) {
+                    .Ok(songs) => { s.songs = move songs; s.error = "" }
+                    .Err(message) => s.error = message,
+                }
+                .Ok(response) => s.error = "YouTube Music returned HTTP ${response.status}",
+                .Err(err) => s.error = err.message("Couldn't reach YouTube Music"),
+            }
+        }
+        .Action { id, item_id } => {
+            if id == "play" {
+                open_url(mut s, song_url(item_id))
+            } else if id == "web" {
+                let url = web_search_url(s.query)
+                open_url(mut s, url)
+            } else if id == "copy" {
+                match try plugin.Clipboard.copy(song_url(item_id)) {
+                    .Ok(_) => plugin.Notify.toast("Copied song link"),
+                    .Err(err) => s.error = err.message("Couldn't copy the link"),
+                }
+            }
+        }
+        .Refresh { .. } => start_search(mut s),
+        _ => (),
+    }
+}
+
+pub fn draw(s: State) -> plugin.View {
+    let web = plugin.action("web", "Search on YouTube Music", icon: "globe")
+    let items: Vec<plugin.ListItem> = Vec.with_capacity<plugin.ListItem>(s.songs.len())
+    for song in s.songs {
+        if s.inline && items.len() >= INLINE_MAX_SONGS { break }
+        items.push(plugin.item(song.id, song.title,
+            subtitle: if song.album.is_empty() { song.artist.clone() } else { "${song.artist} · ${song.album}" },
+            icon: "music.note",
+            tint: "red",
+            accessory: song.duration.clone(),
+            actions: [
+                plugin.action("play", "Play on YouTube Music", icon: "play.fill"),
+                plugin.action("copy", "Copy Song Link", icon: "doc.on.doc", shortcut: "primary+c"),
+                web.clone(),
+            ]))
+    }
+    if s.inline { return plugin.inline(items, loading: s.loading) }
+    let (title, message) = if s.query.is_empty() {
+        ("Search YouTube Music", "Type a song or artist.")
+    } else if s.loading {
+        ("Searching…", "")
+    } else {
+        ("No songs found", "Nothing matched \"${s.query}\".")
+    }
+    plugin.list(
+        placeholder: "Search songs…",
+        items: items,
+        loading: s.loading,
+        error: s.error.clone(),
+        empty: .Some(plugin.empty(title, icon: "music.note", message: message)),
+        actions: if s.query.is_empty() { [] } else { [web] },
+    )
+}

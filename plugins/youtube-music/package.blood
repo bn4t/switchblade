@@ -1,0 +1,6 @@
+/// YouTube Music search plugin for Switchblade.
+Package {
+    name: "youtube-music"
+    caps: []
+    deps: [Dep { name: "plugin" }]
+}
