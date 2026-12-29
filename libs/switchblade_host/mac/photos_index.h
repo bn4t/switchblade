@@ -77,16 +77,17 @@ static bool photos_index_lexemes(sqlite3 *db, NSArray<NSString *> *words, uint8_
     return rc == SQLITE_DONE;
 }
 
+/// Whether macOS denies reading the index, as opposed to it not being there.
+static bool photos_index_refused(NSURL *file) {
+    int fd = open(file.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) close(fd);
+    return fd < 0 && (errno == EPERM || errno == EACCES);
+}
+
 /// The library identifiers of every photo and video matching all of `query`'s words, or nil with
 /// `*why` set to "files" (macOS refuses the file) or "unavailable".
 static NSArray<NSString *> *photos_index_search(NSURL *file, NSString *query, NSString **why) {
-    int fd = open(file.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
-    if (fd < 0) {
-        *why = errno == EPERM || errno == EACCES ? @"files" : @"unavailable";
-        return nil;
-    }
-    close(fd);
-    *why = @"unavailable";
+    *why = photos_index_refused(file) ? @"files" : @"unavailable";
     NSArray<NSString *> *words = photos_index_words(query);
     sqlite3 *db = photos_index_open(file);
     if (!db) return nil;

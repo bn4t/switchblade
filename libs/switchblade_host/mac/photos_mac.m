@@ -211,7 +211,11 @@ static NSURL *photos_index_file(void) {
 static NSString *photos_run(uint64_t seq, NSString *query, bool may_prompt) {
     NSString *why = photos_library_gate(may_prompt);
     if (why) return photos_error(seq, why);
-    if (!query.length) return photos_recent(seq);
+    if (!query.length) {
+        // Say so when the view opens, not at the first search, if macOS keeps the index from us.
+        if (photos_index_refused(photos_index_file())) return photos_error(seq, @"files");
+        return photos_recent(seq);
+    }
     NSArray<NSString *> *ids = photos_index_search(photos_index_file(), query, &why);
     if (!ids) return photos_error(seq, why);
     if (atomic_load(&g_photos_req) != seq) return nil;
