@@ -79,7 +79,7 @@ pub layer Extensions.Live: Extensions needs { switchblade_host.DesktopHost, std.
         let trimmed = std.text.trim(url)
         if !ext_url_allowed(trimmed) { return false }
         let b = std.bytes.of_str(trimmed)
-        switchblade_host.DesktopHost.open_url(b.view_of()) != 0
+        switchblade_host.DesktopHost.open_web_app_url(b.view_of()) != 0 || switchblade_host.DesktopHost.open_url(b.view_of()) != 0
     }
 
     fn scan_scripts_raw(dir: str, cap: u64) -> str {

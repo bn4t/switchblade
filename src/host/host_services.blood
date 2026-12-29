@@ -120,6 +120,21 @@ priv fn host_screenshots_read(host: HostHandle) -> str needs { Lookup } {
     Lookup.screenshots_read(host)
 }
 
+/// Start an async Apple Photos search; `seq == 0` cancels, and an empty query lists the newest items.
+priv fn host_photos_search(host: HostHandle, seq: u64, query: str, may_prompt: bool) -> bool needs { Lookup } {
+    Lookup.photos_search(host, seq, query, may_prompt)
+}
+
+/// Consume the latest Photos search TSV payload; empty when none is ready.
+priv fn host_photos_read(host: HostHandle) -> str needs { Lookup } {
+    Lookup.photos_read(host)
+}
+
+/// Run a `switchblade_host.PHOTOS_OP_*` on the item behind a session token.
+priv fn host_photos_action(host: HostHandle, token: u64, op: u64) -> bool needs { Lookup } {
+    Lookup.photos_action(host, token, op)
+}
+
 /// Drain all queued Vision OCR results (`<path>\t<text>`).
 priv fn host_ocr_drain(host: HostHandle) -> Vec<str> needs { Lookup } {
     Lookup.ocr_drain(host)

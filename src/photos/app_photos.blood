@@ -1,0 +1,254 @@
+/// Photos controller: when a query goes to Apple Photos, the macOS permission prompts, replies, and
+/// the actions on a photo in the Photos view and in Root. Results stay in memory.
+namespace switchblade
+
+priv const PHOTOS_VIEW_DEBOUNCE_NS: u64 = 200_000_000
+priv const PHOTOS_ROOT_DEBOUNCE_NS: u64 = 300_000_000
+
+priv fn app_photos_dispatch(mut st: LauncherState, host: HostHandle, query: str, may_prompt: bool) needs { Lookup } {
+    st.live.photos.due_ns = 0
+    st.live.photos.pending = ""
+    st.live.photos.req_seq = st.live.photos.req_seq + 1
+    st.live.photos.asked = query.clone()
+    st.live.photos.in_flight = host_photos_search(host, st.live.photos.req_seq, query, may_prompt)
+    if !st.live.photos.in_flight { st.live.photos.status = PhotosStatus.Unavailable }
+}
+
+/// Ask for `query` after `delay_ns` without typing, unless it is already answered or on its way.
+priv fn app_photos_schedule(mut st: LauncherState, query: str, delay_ns: u64, now_ns: u64) {
+    let known = if st.live.photos.in_flight { st.live.photos.asked == query } else { PhotosState.answers(st.live.photos, query) }
+    if known {
+        st.live.photos.due_ns = 0
+        st.live.photos.pending = ""
+    } else if st.live.photos.due_ns == 0 || st.live.photos.pending != query {
+        st.live.photos.pending = query.clone()
+        st.live.photos.due_ns = now_ns + delay_ns
+    }
+}
+
+/// Opening the view is the consent to show macOS's Photos and Automation prompts, and the first time
+/// it also turns on photo rows in Root.
+priv fn app_photos_on_enter(mut st: LauncherState, host: HostHandle) needs { Lookup } {
+    if !st.platform.is_macos() {
+        st.live.photos.status = PhotosStatus.Unsupported
+        return ()
+    }
+    if !st.overrides.photos_in_search_set {
+        st.overrides.photos_in_search = true
+        st.overrides.photos_in_search_set = true
+        st.live.photos.flag_dirty = true
+    }
+    if st.is_live() { app_photos_dispatch(mut st, host, "", true) }
+}
+
+/// Access may have been granted in System Settings meanwhile. Check quietly, never prompt.
+priv fn app_photos_on_focus(mut st: LauncherState, host: HostHandle) needs { Lookup } {
+    if st.mode is ViewMode.Photos && st.is_live() && !st.live.photos.in_flight && PhotosState.is_blocked(st.live.photos) && st.platform.is_macos() {
+        app_photos_dispatch(mut st, host, std.text.trim(st.query).clone(), false)
+    }
+}
+
+priv fn app_photos_show_demo(mut st: LauncherState, query: str) needs { std.sys.Clock } {
+    let items = photos_demo(query, now_epoch_s())
+    st.live.photos.total = items.len()
+    st.live.photos.items = move items
+    st.live.photos.query = query.clone()
+    st.live.photos.status = PhotosStatus.Ready
+}
+
+/// The Photos view's query changed.
+priv fn app_photos_rebuild(mut st: LauncherState, now_ns: u64) needs { std.sys.Clock } {
+    if !st.platform.is_macos() { return () }
+    let q = std.text.trim(st.query).clone()
+    if st.is_live() { app_photos_schedule(mut st, q, PHOTOS_VIEW_DEBOUNCE_NS, now_ns) } else { app_photos_show_demo(mut st, q) }
+}
+
+/// Root's query changed: ask Photos when the user turned that on and the text could name something.
+priv fn app_photos_prepare_root(mut st: LauncherState, now_ns: u64) needs { std.sys.Clock } {
+    if !st.platform.is_macos() || !st.overrides.photos_in_search { return () }
+    let q = std.text.trim(st.query).clone()
+    if !st.visible || !photos_root_query_ok(q) || PhotosState.is_blocked(st.live.photos) {
+        st.live.photos.due_ns = 0
+        st.live.photos.pending = ""
+    } else if st.is_live() {
+        app_photos_schedule(mut st, q, PHOTOS_ROOT_DEBOUNCE_NS, now_ns)
+    } else {
+        app_photos_show_demo(mut st, q)
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn photos_wait_ms(st: LauncherState, base_ms: u64, now_ns: u64) -> u64 {
+    let due = st.live.photos.due_ns
+    if due == 0 { base_ms } else if now_ns >= due { 1 } else { std.num.min(base_ms, (due - now_ns + 999_999) / 1_000_000) }
+}
+
+priv fn app_photos_tick(mut st: LauncherState, host: HostHandle, now_ns: u64) needs { Lookup } {
+    if st.live.photos.due_ns == 0 { return () }
+    let wanted = st.visible && (st.mode is ViewMode.Photos || (st.mode is ViewMode.Root && st.scope is SearchScope.Root))
+    if !wanted {
+        st.live.photos.due_ns = 0
+        st.live.photos.pending = ""
+    } else if now_ns >= st.live.photos.due_ns {
+        let q = st.live.photos.pending.clone()
+        app_photos_dispatch(mut st, host, q, false)
+        st.dirty = true
+    }
+}
+
+/// `outcome` is 0 for search results, else the finished `PHOTOS_OP_*`, negative when it failed.
+priv fn app_photos_on_ready(mut st: LauncherState, host: HostHandle, outcome: i64, now_ns: u64) needs { AppServices, std.sys.Clock } {
+    if outcome != 0 {
+        if outcome == switchblade_host.PHOTOS_OP_COPY.to_i64() { app_set_toast(mut st, "Copied photo", now_ns) }
+        else if outcome == 0 - switchblade_host.PHOTOS_OP_COPY.to_i64() { app_set_toast(mut st, "Couldn’t copy the photo", now_ns) }
+        else if outcome < 0 {
+            host_log(mut st.logs, "switchblade: Apple Photos didn't open the item")
+            app_set_toast(mut st, "Couldn’t open that in Photos", now_ns)
+        }
+        return ()
+    }
+    if st.live.photos.flag_dirty {
+        save_override_store(st.home, st.overrides)
+        st.live.photos.flag_dirty = false
+    }
+    let raw = host_photos_read(host)
+    if raw.len() == 0 || !PhotosState.apply(mut st.live.photos, raw) { return () }
+    if st.mode is ViewMode.Photos {
+        // A new set can put another picture under an open menu.
+        if st.overlay.actions.open { ActionsMenuState.close(mut st.overlay.actions) }
+        st.selected = 0
+        st.scroll_y = 0.0
+    } else if st.mode is ViewMode.Root {
+        let keep = if st.selected < st.rows.len() { st.rows[st.selected].uri_key.clone() } else { "" }
+        app_rebuild_rows(mut st, host)
+        let (sel, close) = watch_restore_root_selection(st.rows, st.selected, keep, st.overlay.actions.open)
+        st.selected = sel
+        if close { ActionsMenuState.close(mut st.overlay.actions) }
+        st.scroll_y = root_viewport(st).reveal(st.scroll_y, sel)
+    }
+    st.dirty = true
+}
+
+priv fn photo_actions(it: PhotoItem) -> Vec<RowAction> {
+    let out: Vec<RowAction> = [act_make(RowActionKind.Open, "Open in Photos", "photo.on.rectangle", "↵")]
+    if !it.video { out.push(act_make(RowActionKind.PhotoCopy, "Copy Photo", "doc.on.doc", "⌘C")) }
+    out
+}
+
+priv fn build_photo_root_actions(row: DisplayRow) -> Vec<RowAction> {
+    let show_all = act_make(RowActionKind.PhotosShowAll, "Show All Matches", "square.grid.2x2", "")
+    if row.uri_key == PHOTOS_ALL_URI { return [RowAction { shortcut: "↵", ..show_all }] }
+    let out = photo_actions(PhotoItem { video: row.kind_label == "Video" })
+    out.push(show_all)
+    out
+}
+
+priv fn photos_access_label(status: PhotosStatus) -> str {
+    match status {
+        PhotosStatus.NeedsAccess => "Allow Access"
+        PhotosStatus.LibraryDenied | PhotosStatus.AutomationDenied => "Open System Settings"
+        PhotosStatus.Unavailable => "Try Again"
+        PhotosStatus.Idle | PhotosStatus.Ready | PhotosStatus.Unsupported => ""
+    }
+}
+
+priv fn build_photos_actions(st: LauncherState) -> Vec<RowAction> {
+    let p = st.live.photos
+    let out: Vec<RowAction> = if PhotosState.item(p, st.selected) is .Some(it) { photo_actions(it) } else { [] }
+    let access = photos_access_label(p.status)
+    if access.len() > 0 { out.push(act_make(RowActionKind.PhotosAccess, access, "gearshape", "↵")) }
+    if p.status is PhotosStatus.Unsupported { return out }
+    act_push_refresh(mut out, RowActionKind.PhotosRefresh, "Refresh Photos")
+    let on = st.overrides.photos_in_search
+    out.push(act_make(RowActionKind.PhotosToggleRoot, if on { "Hide Photos from Main Search" } else { "Show Photos in Main Search" }, if on { "eye.slash" } else { "eye" }, ""))
+    out
+}
+
+/// Open or copy one photo. Shared by the view and Root.
+priv fn app_photo_item_action(mut st: LauncherState, host: HostHandle, it: PhotoItem, kind: RowActionKind, now_ns: u64) needs { AppServices, std.sys.Clock } {
+    let copy = kind is RowActionKind.PhotoCopy
+    if copy && it.video { return app_set_toast(mut st, "Open a video in Photos to copy it", now_ns) }
+    if !st.is_live() { return app_set_toast(mut st, if copy { "Copied photo (demo)" } else { "Would open in Photos (demo)" }, now_ns) }
+    let op = if copy { switchblade_host.PHOTOS_OP_COPY } else { switchblade_host.PHOTOS_OP_OPEN }
+    if !host_photos_action(host, parse_u64(it.token) ?? 0, op) {
+        app_set_toast(mut st, if copy { "Couldn’t copy the photo" } else { "Couldn’t open that in Photos" }, now_ns)
+    } else if copy {
+        app_set_toast(mut st, "Copying photo…", now_ns)
+    } else {
+        st.panel.reset_to_root_on_show = true
+        app_hide(mut st, host)
+    }
+}
+
+/// Open the Photos view on Root's query, starting with the matches Root already has.
+priv fn app_photos_show_all(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, query: str) needs { AppServices, std.sys.Clock } {
+    app_enter_mode(mut st, mut vs, host, ViewMode.Photos)
+    app_set_query_plain(mut st, query)
+    app_sync_query_metrics(mut st, host)
+    app_refresh_results(mut st, mut vs, host)
+}
+
+priv fn app_photos_root_action(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, row_idx: u64, kind: RowActionKind, now_ns: u64) needs { AppServices, std.sys.Clock } {
+    let row = st.rows[row_idx].clone()
+    if photo_row_item(row, st.live.photos) is .Some(it) && !(kind is RowActionKind.PhotosShowAll) {
+        app_photo_item_action(mut st, host, it, kind, now_ns)
+    } else if row.uri_key == PHOTOS_ALL_URI || kind is RowActionKind.PhotosShowAll {
+        app_photos_show_all(mut st, mut vs, host, row.copy_text)
+    }
+}
+
+priv fn app_photos_access(mut st: LauncherState, host: HostHandle, now_ns: u64) needs { AppServices } {
+    let q = std.text.trim(st.query).clone()
+    match st.live.photos.status {
+        PhotosStatus.NeedsAccess | PhotosStatus.Unavailable => app_photos_dispatch(mut st, host, q, true)
+        PhotosStatus.LibraryDenied | PhotosStatus.AutomationDenied => {
+            let op = if st.live.photos.status is PhotosStatus.LibraryDenied { switchblade_host.PHOTOS_OP_LIBRARY_SETTINGS } else { switchblade_host.PHOTOS_OP_AUTOMATION_SETTINGS }
+            if !host_photos_action(host, 0, op) { app_set_toast(mut st, "Couldn’t open System Settings", now_ns) }
+        }
+        PhotosStatus.Idle | PhotosStatus.Ready | PhotosStatus.Unsupported => ()
+    }
+    st.dirty = true
+}
+
+priv fn app_photos_action(mut st: LauncherState, host: HostHandle, kind: RowActionKind, now_ns: u64) needs { AppServices, std.sys.Clock } {
+    st.dirty = true
+    match kind {
+        RowActionKind.PhotosAccess => app_photos_access(mut st, host, now_ns)
+        RowActionKind.PhotosRefresh => {
+            if st.is_live() { app_photos_dispatch(mut st, host, std.text.trim(st.query).clone(), true) }
+            app_set_toast(mut st, "Refreshing photos…", now_ns)
+        }
+        RowActionKind.PhotosToggleRoot => {
+            st.overrides.photos_in_search = !st.overrides.photos_in_search
+            st.overrides.photos_in_search_set = true
+            if st.is_live() { save_override_store(st.home, st.overrides) }
+            app_set_toast(mut st, if st.overrides.photos_in_search { "Photos show in main search" } else { "Photos hidden from main search" }, now_ns)
+        }
+        RowActionKind.Open | RowActionKind.PhotoCopy => if PhotosState.item(st.live.photos, st.selected) is .Some(it) {
+            app_photo_item_action(mut st, host, it, kind, now_ns)
+        }
+        _ => ()
+    }
+}
+
+priv fn app_photos_handle_key(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, key: u32, mods: KeyMods, now_ns: u64) needs { AppServices, std.sys.Clock } {
+    let n = st.live.photos.items.len()
+    if mods.only_cmd() && key == 'r' {
+        app_photos_action(mut st, host, RowActionKind.PhotosRefresh, now_ns)
+    } else if key == KEY_RETURN {
+        app_photos_action(mut st, host, if n > 0 { RowActionKind.Open } else { RowActionKind.PhotosAccess }, now_ns)
+    } else {
+        let lv = gif_grid_viewport(n)
+        let next = step_grid_index(st.selected, n, GIF_COLS, lv.first_full_row(st.scroll_y), lv.page_rows(), key, mods)
+        app_move_selection(mut st, mut vs, lv, next, next / GIF_COLS, now_ns)
+    }
+}
+
+priv fn app_photos_click(mut st: LauncherState, host: HostHandle, px: f32, py: f32, now_ns: u64) needs { AppServices, std.sys.Clock } {
+    if hit_test_footer_actions(px, py) {
+        app_open_actions(mut st, host)
+    } else if hit_test_gif_tile(px, py, st.scroll_y, st.live.photos.items.len()) is .Some(i) {
+        st.selected = i
+        app_photos_action(mut st, host, RowActionKind.Open, now_ns)
+    }
+}

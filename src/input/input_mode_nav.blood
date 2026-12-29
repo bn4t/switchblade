@@ -71,6 +71,7 @@ priv fn app_handle_mode_nav(mut st: LauncherState, mut vs: LauncherViewState, ho
         ViewMode.Dictionary => app_dict_handle_key(mut st, host, nav_arrow_key(key, mods), mods, now_ns)
         ViewMode.Timers => app_timers_handle_key(mut st, host, nav_arrow_key(key, mods), mods.cmd, now_ns)
         ViewMode.Gif => app_gif_handle_key(mut st, mut vs, host, key, mods, now_ns)
+        ViewMode.Photos => app_photos_handle_key(mut st, mut vs, host, key, mods, now_ns)
         ViewMode.Tabs => app_tabs_handle_key(mut st, mut vs, host, key, mods, now_ns)
         ViewMode.Storage => {
             if mods.cmd && key == 'r' {

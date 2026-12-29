@@ -1,5 +1,5 @@
 // Explicit unavailable stubs for macOS-only DesktopHost entry points that are capability-gated
-// out on Windows (Spotlight screenshot search, Storage scanner, Raycast/Alfred modal import,
+// out on Windows (Spotlight screenshot search, Apple Photos search, Storage scanner, Raycast/Alfred modal import,
 // macOS Open-dialog injection, out-of-process Vision OCR worker, and CGEventTap recorder gate).
 #include "switchblade_abi.h"
 
@@ -15,6 +15,26 @@ uint64_t switchblade_mac_screenshots_search(uint64_t host, uint64_t seq, const u
 
 uint64_t switchblade_mac_screenshots_read(uint64_t host, uint8_t *buf, uint64_t cap) {
     (void)host; (void)buf; (void)cap;
+    return 0u;
+}
+
+uint64_t switchblade_mac_photos_search(uint64_t host, uint64_t seq, const uint8_t *query, uint64_t query_len, uint64_t may_prompt) {
+    (void)host; (void)seq; (void)query; (void)query_len; (void)may_prompt;
+    return 0u;
+}
+
+uint64_t switchblade_mac_photos_read(uint64_t host, uint8_t *buf, uint64_t cap) {
+    (void)host; (void)buf; (void)cap;
+    return 0u;
+}
+
+uint64_t switchblade_mac_open_web_app_url(const uint8_t *url, uint64_t url_len) {
+    (void)url; (void)url_len;
+    return 0;
+}
+
+uint64_t switchblade_mac_photos_action(uint64_t host, uint64_t token, uint64_t op) {
+    (void)host; (void)token; (void)op;
     return 0u;
 }
 

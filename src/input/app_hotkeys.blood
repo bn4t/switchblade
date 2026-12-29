@@ -91,6 +91,7 @@ priv fn system_action_view(act: SystemAction) -> Option<ViewMode> {
         SystemAction.OpenSystemMonitor => Option<ViewMode>.Some(ViewMode.SystemMonitor)
         SystemAction.OpenTranslator => Option<ViewMode>.Some(ViewMode.Translate)
         SystemAction.OpenGif => Option<ViewMode>.Some(ViewMode.Gif)
+        SystemAction.OpenPhotos => .Some(ViewMode.Photos)
         SystemAction.OpenWidgets => Option<ViewMode>.Some(ViewMode.Widgets)
         SystemAction.OpenChat => Option<ViewMode>.Some(ViewMode.Chat)
         SystemAction.OpenAudio => Option<ViewMode>.Some(ViewMode.Audio)

@@ -54,6 +54,43 @@ struct SwitchbladeThumbCache {
     uint32_t         ready_count;
 };
 
+static bool thumb_is_demo_process(void) {
+    const char *env = getenv("SWITCHBLADE_DEMO");
+    if (env && env[0] != '\0' && strcmp(env, "0") != 0) return true;
+    for (NSString *arg in [NSProcessInfo processInfo].arguments) {
+        if ([arg isEqualToString:@"--demo"]) return true;
+    }
+    return false;
+}
+
+// A card spec is an image file, or an `https://` image a plugin may show (Blood checks its host
+// against the plugin's permissions first). Downloads decode as THUMB_CARD_DATA and stay in memory.
+#define THUMB_CARD_DATA 0x100u
+#define THUMB_REMOTE_MAX_BYTES (512u * 1024u)
+
+static bool thumb_is_remote(uint64_t kind, const uint8_t *spec, uint64_t len) {
+    return kind == SWITCHBLADE_THUMB_CARD && len > 8 && memcmp(spec, "https://", 8) == 0;
+}
+
+// Call on `tc->q`; `done` runs there too, with nil when the image can't be used.
+static void fetch_remote_image(SwitchbladeThumbCache *tc, NSData *spec, void (^done)(NSData *)) {
+    NSString *s = [[NSString alloc] initWithData:spec encoding:NSUTF8StringEncoding];
+    NSURL *url = s ? [NSURL URLWithString:s] : nil;
+    dispatch_group_t grp = tc->favicon_grp;
+    if (atomic_load(&tc->shutdown) || !url.host || !tc->favicon_sess || !grp) return done(nil);
+    dispatch_group_enter(grp);
+    [[tc->favicon_sess dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
+        @autoreleasepool {
+            NSInteger code = [resp isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)resp).statusCode : 0;
+            // A redirect may not leave the host the plugin was allowed to use.
+            bool ok = !err && code == 200 && [resp.URL.scheme isEqualToString:@"https"] && [resp.URL.host isEqualToString:url.host]
+                && data.length >= 32 && data.length <= THUMB_REMOTE_MAX_BYTES && !atomic_load(&tc->shutdown);
+            done(ok ? data : nil);
+            dispatch_group_leave(grp);
+        }
+    }] resume];
+}
+
 static uint64_t thumb_cache_key(uint64_t kind, uint16_t pw, uint16_t ph, uint16_t rad_milli, const uint8_t *spec, size_t len) {
     uint64_t h = g2_fnv1a64_nonzero(spec, len);
     h = (h ^ kind) * G2_FNV1A64_PRIME;
@@ -219,6 +256,46 @@ static CGImageSourceRef contact_image_source(NSData *data) {
         return NULL;
     }
     return src;
+}
+
+// A photo spec is a session token from photos_mac.m, or `d<n>` for a synthetic demo picture.
+static uint64_t photo_thumb_token(const uint8_t *spec, size_t len, bool *demo) {
+    *demo = len > 1 && spec[0] == 'd';
+    uint64_t token = 0;
+    if (len == 0 || len > 12) return 0;
+    for (size_t i = *demo ? 1 : 0; i < len; i++) {
+        if (spec[i] < '0' || spec[i] > '9') return 0;
+        token = token * 10 + spec[i] - '0';
+    }
+    return token;
+}
+
+// Sky, sun and hills in colors picked by `seed`, so demo pictures differ without any real photo.
+static CGImageRef demo_photo_copy(uint64_t seed, uint16_t pw, uint16_t ph) CF_RETURNS_RETAINED {
+    CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef ctx = CGBitmapContextCreate(NULL, pw, ph, 8, 0, cs,
+        (CGBitmapInfo)(kCGBitmapByteOrder32Big | kCGImageAlphaPremultipliedLast));
+    CGColorSpaceRelease(cs);
+    if (!ctx) return NULL;
+    CGFloat w = pw, h = ph, t = (CGFloat)(seed * 37u % 100u) / 100.0;
+    CGContextSetRGBFillColor(ctx, 0.35 + 0.55 * t, 0.62, 0.95 - 0.45 * t, 1.0);
+    CGContextFillRect(ctx, CGRectMake(0, 0, w, h));
+    CGContextSetRGBFillColor(ctx, 1.0, 0.88, 0.55, 1.0);
+    CGContextFillEllipseInRect(ctx, CGRectMake(w * (0.12 + 0.6 * t), h * 0.55, h * 0.28, h * 0.28));
+    CGContextSetRGBFillColor(ctx, 0.16, 0.42 + 0.2 * t, 0.36, 1.0);
+    CGContextFillEllipseInRect(ctx, CGRectMake(-w * 0.3, -h * 0.75, w * 1.1, h * 1.1));
+    CGContextSetRGBFillColor(ctx, 0.10, 0.30 + 0.2 * t, 0.28, 1.0);
+    CGContextFillEllipseInRect(ctx, CGRectMake(w * 0.3, -h * 0.85, w * 1.1, h * 1.15));
+    CGImageRef cg = CGBitmapContextCreateImage(ctx);
+    CGContextRelease(ctx);
+    return cg;
+}
+
+static CGImageRef photo_thumb_copy(const uint8_t *spec, size_t len, uint16_t pw, uint16_t ph) CF_RETURNS_RETAINED {
+    bool demo = false;
+    uint64_t token = photo_thumb_token(spec, len, &demo);
+    if (!token) return NULL;
+    return demo ? demo_photo_copy(token, pw, ph) : switchblade_photo_thumbnail_copy(token, pw, ph);
 }
 
 static CGImageSourceRef contact_thumb_source(const uint8_t *bytes, size_t len) {

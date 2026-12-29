@@ -89,3 +89,45 @@ static void test_ae_permission_policy(void) {
     SEC_CHECK([media_music_source(@"com.spotify.client") containsString:@"tell application id \"com.spotify.client\""]);
     SEC_CHECK([media_tab_source(@"com.brave.Browser", false) containsString:@"tell application id \"com.brave.Browser\""]);
 }
+
+#include "web_app_mac.m"
+
+// Only a Chrome app installed for exactly this https site may take a link.
+static void test_web_app_match(void) {
+    NSString *app = @"abcdefghijklmnopabcdefghijklmnop";
+    NSDictionary *info = @{ @"CrAppModeShortcutID": app, @"CrAppModeShortcutURL": @"https://music.example.com/?source=pwa", @"CrBundleIdentifier": @"com.google.Chrome" };
+    SEC_CHECK([web_app_id_for(info, [NSURL URLWithString:@"https://music.example.com/watch?v=a"]) isEqual:app]);
+    for (NSString *other in @[ @"http://music.example.com/", @"https://example.com/", @"https://music.example.com.evil.test/",
+                               @"https://music.example.com:8443/", @"https://me@music.example.com/", @"file:///music.example.com" ]) {
+        SEC_CHECK(web_app_id_for(info, [NSURL URLWithString:other]) == nil);
+    }
+    NSMutableDictionary *bad = [info mutableCopy];
+    bad[@"CrAppModeShortcutID"] = @"--load-extension=/tmp/x";
+    SEC_CHECK(web_app_id_for(bad, [NSURL URLWithString:@"https://music.example.com/"]) == nil);
+    SEC_CHECK(web_app_id_for(nil, [NSURL URLWithString:@"https://music.example.com/"]) == nil);
+}
+
+// Photos: opaque tokens and closed gates, without asking for the library or messaging Photos.
+static void test_photos_tokens(void) {
+    uint64_t a = photos_token(@"AAAA/L0/001");
+    uint64_t b = photos_token(@"BBBB/L0/001");
+    SEC_CHECK(a != 0 && b != 0 && a != b);
+    SEC_CHECK(photos_token(@"AAAA/L0/001") == a);
+    SEC_CHECK([photos_identifier(b) isEqual:@"BBBB/L0/001"]);
+    SEC_CHECK(photos_identifier(0) == nil && photos_identifier(b + 1) == nil);
+
+    NSAppleEventDescriptor *spec = photos_item_specifier(@"AAAA/L0/001");
+    SEC_CHECK(spec.descriptorType == typeObjectSpecifier);
+    SEC_CHECK([photos_item_id(spec) isEqual:@"AAAA/L0/001"]);
+    // The query stays one text parameter, whatever it contains.
+    NSString *hostile = @"\" & (do shell script \"id\") & \"";
+    NSAppleEventDescriptor *ev = photos_event(PhotosEventSearch, PhotosParamTerm, [NSAppleEventDescriptor descriptorWithString:hostile]);
+    SEC_CHECK(ev.eventClass == PhotosEventSuite && ev.eventID == PhotosEventSearch);
+    SEC_CHECK([[ev paramDescriptorForKeyword:PhotosParamTerm].stringValue isEqual:hostile]);
+
+    SEC_CHECK([photos_payload(7, @[], 0) isEqual:@"OK\t7\t0\n"]);
+    SEC_CHECK([photos_error(7, @"denied") isEqual:@"ERR\t7\tdenied\n"]);
+    SEC_CHECK(switchblade_mac_photos_search(0, 1, NULL, 0, 0) == 0);
+    SEC_CHECK(switchblade_mac_photos_action(0, a, SWITCHBLADE_PHOTOS_OP_OPEN) == 0);
+    SEC_CHECK(switchblade_mac_photos_search(0, 0, NULL, 0, 0) == 1);
+}

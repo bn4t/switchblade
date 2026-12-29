@@ -159,6 +159,7 @@ pub struct LiveWidgetsState {
     pub strip_sel: Option<u64> = Option<u64>.None
     pub schedule: ScheduleState = ScheduleState.new()
     pub contacts: ContactsState = ContactsState.new()
+    pub photos: PhotosState = PhotosState {}
     pub uninstall: UninstallState = UninstallState {}
     pub gif: GifState = GifState {}
     pub speed: SpeedTest = SpeedTest {}

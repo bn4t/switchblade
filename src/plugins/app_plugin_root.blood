@@ -308,7 +308,9 @@ priv fn plugin_inline_store_view(mut p: InlineProvider, view: plugin.View) {
 
 priv fn app_plugin_root_rebuild_preserving_sel(mut st: LauncherState, host: HostHandle) needs { AppServices, std.sys.Clock } {
     if !(st.mode is ViewMode.Root) { return () }
-    let prev: Option<DisplayRow> = if st.selected < st.rows.len() {
+    // A web-search or Ask AI row on top was only standing in until these results came.
+    let stand_in = st.selected == 0 && st.rows.len() > 0 && plugin_row_is_fallback(st.rows[0]) && !st.overlay.actions.open
+    let prev: Option<DisplayRow> = if !stand_in && st.selected < st.rows.len() {
         .Some(st.rows[st.selected].clone())
     } else {
         .None

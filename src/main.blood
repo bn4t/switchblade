@@ -222,6 +222,7 @@ priv fn app_hit_mode_row(st: LauncherState, px: f32, py: f32) -> Option<u64> {
         ViewMode.AppIcon => hit_test_studio3d_finish_card(px, py)
         ViewMode.Timers => hit_test_timer_row(px, py, st.scroll_y, st.live.timers.items.len())
         ViewMode.Gif => hit_test_gif_tile(px, py, st.scroll_y, st.live.gif.hits.len())
+        ViewMode.Photos => hit_test_gif_tile(px, py, st.scroll_y, st.live.photos.items.len())
         ViewMode.Tabs => hit_test_tab_row(px, py, st.scroll_y, st.live.tabs.filtered.len())
         ViewMode.Storage => if st.storage.cleanup.reviewing {
             hit_test_list_row(storage_review_viewport(st.storage.cleanup.marks.len()), px, py, st.scroll_y)
@@ -493,6 +494,7 @@ priv fn app_dispatch_event(mut st: LauncherState, mut vs: LauncherViewState, hos
                 st.dirty = true
             }
             app_contacts_on_focus(mut st, host)
+            app_photos_on_focus(mut st, host)
             app_menu_items_on_focus(mut st, host, now_epoch_s())
         }
         HostEventKind.Mods => {
@@ -614,6 +616,7 @@ priv fn app_pump_frame(host: HostHandle, mut st: LauncherState, mut vs: Launcher
     // Drain the whole batch first: a commit or hide at the deadline wins over the wake.
     if st.live.translator.due_ns > 0 { app_tr_tick(mut st, host, latest_t) }
     if st.screenshots.in_flight || st.screenshots.due_ns > 0 { app_screenshots_tick(mut st, host, now_epoch_s(), latest_t) }
+    app_photos_tick(mut st, host, latest_t)
     app_maybe_fetch_selected_link(mut st, host, latest_t, now_epoch_s())
     app_prefetch_menu_items(mut st, vs.hover_row, host)
     app_chat_check_idle_reset(mut st, host, latest_t)

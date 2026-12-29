@@ -185,6 +185,9 @@ pub struct OverrideStore {
     /// Whether the Contacts mode has ever been opened (`CO` flag; zero contact data is persisted).
     pub contacts_opened: bool = false
     pub contacts_opened_set: bool = false
+    /// Apple Photos matches in Root; turned on by first opening the Photos view.
+    pub photos_in_search: bool = false
+    pub photos_in_search_set: bool = false
     pub ext_off: Vec<str> = []
     /// Settings › Search › Fallback Commands, in order (`FB` rows once changed from Google, GitHub).
     pub fallbacks: Vec<str> = []
@@ -221,6 +224,7 @@ priv fn demo_terminal_shortcut(mut o: OverrideStore, key: str) {
 /// Ghostty pinned, so empty Root shows its Pinned and Suggestions sections, and Caps Lock as Hyperkey.
 pub fn OverrideStore.demo() -> OverrideStore {
     let o = OverrideStore.new()
+    o.photos_in_search = true
     o.hyperkey = HyperkeyConfig { enabled: true, quick: HyperkeyQuick.Escape }
     OverrideStore.set_hotkey(mut o, "cmd:clipboard", 9, MOD_CMD | MOD_SHIFT, "⌘⇧V")
     demo_terminal_shortcut(mut o, "app:/Applications/Ghostty.app")

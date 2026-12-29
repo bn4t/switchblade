@@ -765,6 +765,10 @@ uint64_t switchblade_mac_confetti_fire(uint64_t h, const ConfettiParticle *p, ui
 int64_t switchblade_mac_pick_import(uint64_t h, uint8_t *b, uint64_t c) { (void)h;(void)b;(void)c; return 0; }
 uint64_t switchblade_mac_screenshots_search(uint64_t h, uint64_t s, const uint8_t *q, uint64_t ql) { (void)h;(void)s;(void)q;(void)ql; return 0; }
 uint64_t switchblade_mac_screenshots_read(uint64_t h, uint8_t *b, uint64_t c) { (void)h;(void)b;(void)c; return 0; }
+uint64_t switchblade_mac_photos_search(uint64_t h, uint64_t s, const uint8_t *q, uint64_t ql, uint64_t p) { (void)h;(void)s;(void)q;(void)ql;(void)p; return 0; }
+uint64_t switchblade_mac_photos_read(uint64_t h, uint8_t *b, uint64_t c) { (void)h;(void)b;(void)c; return 0; }
+uint64_t switchblade_mac_open_web_app_url(const uint8_t *url, uint64_t url_len) { (void)url;(void)url_len; return 0; }
+uint64_t switchblade_mac_photos_action(uint64_t h, uint64_t t, uint64_t o) { (void)h;(void)t;(void)o; return 0; }
 uint64_t switchblade_mac_open_dialog_status(uint64_t h) { (void)h; return 0; }
 uint64_t switchblade_mac_open_dialog_use(uint64_t h, uint64_t s, const uint8_t *p, uint64_t l) { (void)h;(void)s;(void)p;(void)l; return 0; }
 uint64_t switchblade_mac_clipboard_watch(uint64_t h, uint64_t e) { (void)h;(void)e; return 0; }

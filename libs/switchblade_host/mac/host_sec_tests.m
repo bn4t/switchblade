@@ -32,6 +32,7 @@
 #include "sys_media_mac.m"
 #include "sys_schedule_mac.m"
 #include "contacts_mac.m"
+#include "photos_mac.m"
 #include "audio_mac.m"
 #include "tabs_mac.m"
 #include "media_mac.m"
@@ -780,6 +781,7 @@ int main(void) {
         test_contacts_access();
         test_ae_permission_policy();
         SEC_CHECK(switchblade_mac_screenshots_search(0, 1, NULL, 0) == 0);
+        test_photos_tokens(); test_web_app_match();
         test_audio_names();
 
         // Browser tab Apple Event worker concurrency cap (TABS_MAX_INFLIGHT == 4).

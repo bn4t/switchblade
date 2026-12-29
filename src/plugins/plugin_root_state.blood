@@ -130,6 +130,7 @@ priv fn plugin_inline_display_row(p: InlineProvider, item: plugin.ListItem) -> D
         run_label,
         ext_tint: tint,
         sf_symbol: sym,
+        image_url: plugin_image_url(item.icon, p.grants),
         sensitive: p.grants.sensitive,
         plugin_uri: p.uri_key.clone(),
         plugin_item_id: item.id.clone(),

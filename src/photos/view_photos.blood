@@ -1,0 +1,92 @@
+/// The Photos view: Apple Photos matches as a grid of thumbnails with their dates, sharing the GIF
+/// view's tile geometry, or a card that says what is missing.
+namespace switchblade
+
+priv fn photos_empty_state(p: PhotosState, query: str) -> EmptyState {
+    let symbol = "photo.on.rectangle"
+    let label = photos_access_label(p.status)
+    let keys = if label.len() > 0 { "↵" } else { "" }
+    if p.in_flight { return EmptyState { symbol, headline: "Searching Photos…", message: "The first search can take a few seconds while Photos starts" } }
+    match p.status {
+        PhotosStatus.NeedsAccess => EmptyState { symbol, headline: "Search your Apple Photos", message: "macOS asks twice: for your photo library, and to let Switchblade search in Photos", hint_label: label, hint_keys: keys }
+        PhotosStatus.LibraryDenied => EmptyState { symbol, headline: "Photos access is off", message: "Allow Switchblade in Privacy & Security › Photos", hint_label: label, hint_keys: keys }
+        PhotosStatus.AutomationDenied => EmptyState { symbol, headline: "Searching in Photos is off", message: "Turn on Photos under Switchblade in Privacy & Security › Automation", hint_label: label, hint_keys: keys }
+        PhotosStatus.Unavailable => EmptyState { symbol, headline: "Photos didn’t answer", message: "It may still be starting", hint_label: label, hint_keys: keys }
+        PhotosStatus.Unsupported => EmptyState { symbol, headline: "Photos search needs a Mac", message: "It uses Apple Photos" }
+        PhotosStatus.Idle | PhotosStatus.Ready => if std.text.trim(query).len() == 0 {
+            EmptyState { symbol, headline: "No photos yet", message: "Your newest photos show up here" }
+        } else {
+            EmptyState { symbol: "magnifyingglass", headline: "No matching photos", message: "Try a person, pet, place or thing" }
+        }
+    }
+}
+
+priv fn photos_emit_tile(mut vs: LauncherViewState, glass: GlassConfig, it: PhotoItem, label: str, tile: ui.Rect, hover: RowHoverCheck, clip: ui.Rect) {
+    if hover.selected {
+        view_box(mut vs, tile, clip, RADIUS_INNER, RULE_W, view_glass_themed(vs.th, GlassTone.Control), view_glass_themed(vs.th, GlassTone.ControlRim))
+        view_emit_selection_surface(mut vs, glass, tile, RADIUS_INNER, clip)
+    } else {
+        view_fill(mut vs, tile, clip, RADIUS_INNER, view_glass_themed(vs.th, GlassTone.Tile))
+        if view_is_hovered(vs, hover) { view_emit_hover_surface(mut vs, tile, RADIUS_INNER, clip) }
+    }
+    let thumb = tile.inset(6.0).with_h(GIF_TILE_H - 12.0 - GIF_LABEL_H)
+    view_fill(mut vs, thumb, clip, RADIUS_INNER - 4.0, view_glass_themed(vs.th, GlassTone.Control))
+    view_emit_icon(mut vs, thumb, clip, it.token, ICON_PHOTO, 0, RADIUS_INNER - 4.0, IconTint.Role { ink: Ink.Faint, state: State.Rest })
+    let text = ui.Rect { x: tile.x + 10.0, y: thumb.y + thumb.h + 5.0, w: tile.w - 20.0, h: 18.0 }
+    view_text(mut vs, text, clip, label, size: TYPE_UI, align: 1, ink: if hover.selected { Ink.Title } else { Ink.Text }, state: if hover.selected { State.Selected } else { State.Rest })
+}
+
+priv fn photo_tile_label(it: PhotoItem, tz_offset_s: i64) -> str {
+    let date = photo_date_label(it, tz_offset_s)
+    if it.video { "$date · ${it.duration_s / 60}:${fmt_pad2(it.duration_s % 60)}" } else { date }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn photos_tile_rect(lv: ListViewport, scroll_y: f32, idx: u64) -> ui.Rect {
+    ui.Rect { x: EMOJI_GRID_X + (idx % GIF_COLS).to_f32() * (GIF_TILE_W + GIF_GAP), y: lv.row_y(scroll_y, idx / GIF_COLS), w: GIF_TILE_W, h: GIF_TILE_H }
+}
+
+priv fn render_photos_view(mut vs: LauncherViewState, st: LauncherState, sy: f32, options: FrameOptions, clip: ui.Rect) needs { TextMeasure } {
+    let p = st.live.photos
+    let n = p.items.len()
+    let open = st.overlay.actions.open
+    view_emit_counted_header(mut vs, st.query, st.input.query_w, "Search people, pets, places and things…", p.total, SearchInputOptions { sel_all: options.query_sel_all, hide_caret: open }, clip)
+    if n == 0 {
+        view_emit_empty_state(mut vs, photos_empty_state(p, st.query), clip)
+    } else {
+        let lv = gif_grid_viewport(n)
+        let grid_clip = lv.clip(sy, 0.0, PANEL_W)
+        for idx: u64 in (lv.first_row(sy) * GIF_COLS)..std.num.min(n, lv.end_row(sy) * GIF_COLS) {
+            let it = p.items[idx]
+            photos_emit_tile(mut vs, st.panel.glass, it, photo_tile_label(it, st.rt.tz_offset_s), photos_tile_rect(lv, sy, idx), RowHoverCheck { row: idx, selected: idx == st.selected, actions_open: open }, grid_clip)
+        }
+        view_emit_list_scrollbar(mut vs, lv, mode_scrollbar_x(ViewMode.Photos), sy, vs.sb_alpha, clip)
+    }
+    let hints: Vec<FooterHint> = []
+    if st.selected < n {
+        hints.push(FooterHint { label: "Open in Photos", keys: ["↵"], primary: true })
+    } else if photos_access_label(p.status).len() > 0 {
+        hints.push(FooterHint { label: photos_access_label(p.status), keys: ["↵"], primary: true })
+    }
+    hints.push(footer_actions_hint())
+    let left = if p.total > n && n > 0 { "Newest $n of ${p.total}" } else if PhotosState.item(p, st.selected) is .Some(it) { photo_detail_label(it) } else { "Photos" }
+    view_emit_footer(mut vs, FooterLeft { symbol: "photo.on.rectangle", label: left }, st.overlay.toast, hints, clip)
+}
+
+/// Semantic tiles for `ctl inspect`; dates are masked wherever private data is.
+priv fn ui_emit_photo_tiles(st: LauncherState, crisp_vp: ui.Rect, hover_row: Option<u64>, mut els: Vec<UiElement>) {
+    let p = st.live.photos
+    let n = p.items.len()
+    if n == 0 {
+        let es = photos_empty_state(p, st.query)
+        els.push(UiElement { ref_id: "empty:photos", role: UiRole.EmptyState, label: es.headline, subtitle: es.message, rect: crisp_vp })
+        return ()
+    }
+    let lv = gif_grid_viewport(n)
+    let redact = st.redacts_private()
+    for idx: u64 in (lv.first_row(st.scroll_y) * GIF_COLS)..std.num.min(n, lv.end_row(st.scroll_y) * GIF_COLS) {
+        let label = if redact { REDACTED_CLIP } else { photo_tile_label(p.items[idx], st.rt.tz_offset_s) }
+        let detail = if redact { "" } else { photo_detail_label(p.items[idx]) }
+        els.push(UiElement.list_row(idx, label, photos_tile_rect(lv, st.scroll_y, idx), crisp_vp, idx == st.selected, hover_row, ref_id: "photo:$idx", role: UiRole.Tile, subtitle: detail))
+    }
+}

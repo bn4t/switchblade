@@ -81,6 +81,11 @@ bool     gui2_contacts_perm_take_refocus(void);
 uint64_t gui2_contacts_perm_bits(void);
 uint64_t gui2_contacts_manage_access(uint64_t host);
 
+// Apple Photos search (photos_mac.m).
+bool     gui2_photos_perm_prompt_active(void);
+bool     gui2_photos_perm_take_refocus(void);
+CGImageRef switchblade_photo_thumbnail_copy(uint64_t token, uint16_t pw, uint16_t ph) CF_RETURNS_RETAINED;
+
 // System Settings preference pane opener (desktop_chrome_mac.m).
 uint64_t desktop_open_pref_pane(NSString *spec);
 

@@ -34,6 +34,7 @@ priv fn app_mode_list_info(st: LauncherState) -> Option<ModeListInfo> {
         else { mode_list(ql_list_viewport(st.catalog.quicklink_indices.len()), st.catalog.quicklink_indices.len()) }
         ViewMode.Settings => if settings_has_page(st) { .None } else { let lv = settings_state_viewport(st); let n = lv.count; mode_list(lv, n) }
         ViewMode.Gif => mode_list(gif_grid_viewport(st.live.gif.hits.len()), st.live.gif.hits.len())
+        ViewMode.Photos => mode_list(gif_grid_viewport(st.live.photos.items.len()), st.live.photos.items.len())
         ViewMode.Tabs => mode_list(tabs_list_viewport(st.live.tabs.filtered.len()), st.live.tabs.filtered.len())
         ViewMode.Storage => if st.storage.cleanup.reviewing {
             let n = st.storage.cleanup.marks.len()
@@ -123,6 +124,7 @@ priv fn root_row_same(a: DisplayRow, b: DisplayRow) -> bool {
         DisplayRowKind.Command => a.cmd_id == b.cmd_id && a.ask_prompt == b.ask_prompt
         DisplayRowKind.Clipboard => a.clip_id == b.clip_id && a.copy_text == b.copy_text
         DisplayRowKind.Snippet => a.snippet_id == b.snippet_id && a.copy_text == b.copy_text
+        DisplayRowKind.Photo => a.title == b.title && a.copy_text == b.copy_text
         DisplayRowKind.Contact => a.contact_has_email == b.contact_has_email && a.contact_has_phone == b.contact_has_phone
         DisplayRowKind.Process => a.proc_pid == b.proc_pid && a.proc_port == b.proc_port
         DisplayRowKind.Pane => a.setting_row == b.setting_row && a.url == b.url

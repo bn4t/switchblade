@@ -1,0 +1,14 @@
+namespace youtube_music
+
+test "only text after an m prefix is a song search" {
+    assert song_query("m daft punk") == Option<str>.Some("daft punk")
+    assert song_query("M  bohemian ") == Option<str>.Some("bohemian")
+    for private_text in ["daft punk", "music", "m", "m ", "m a", "mail ben", "my password", " mm x", "sk-m abc"] {
+        assert song_query(private_text) is .None
+    }
+}
+
+test "a cover address holds only a plain video ID" {
+    assert cover_url("5NV6Rdv1a3I") == "https://i.ytimg.com/vi/5NV6Rdv1a3I/mqdefault.jpg"
+    assert cover_url("../x?y") == "music.note"
+}

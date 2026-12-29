@@ -55,7 +55,7 @@ Included examples under `plugins/`:
 | `plugins/uuid` | `paste` (`no-view`), `generate` (`view`), `inline` (`inline`) | `std.Uuid.v4()`, gesture-gated paste, host-filtered list, inline Root search, `plugin.Store` |
 | `plugins/hackernews` | `top` (`view`), widget `top-story` | Live `plugin.Http` search with cancel, `std.json`, split-pane list, Root widget card |
 | `plugins/github` | `prs` (`view`) | Host-injected `Authorization` secret header, masked `FormField.Secret`, `Back` |
-| `plugins/youtube-music` | `search` (`view`), `songs` (`inline`) | POST with a response field mask, fuel-bounded typed JSON decoding, inline Root search that keeps non-song text local |
+| `plugins/youtube-music` | `search` (`view`), `songs` (`inline`) | POST with a response field mask, fuel-bounded typed JSON decoding, inline Root search behind an `m ` prefix |
 
 ## Writing a plugin
 

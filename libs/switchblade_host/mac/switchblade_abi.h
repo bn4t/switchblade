@@ -162,6 +162,8 @@ _Static_assert(offsetof(ConfettiUniforms, field_dv) == 76, "ConfettiUniforms.fie
 // The system switched between Dark and Light Mode: b is 1 for Dark, 0 for Light.
 #define SWITCHBLADE_MENU_APPEARANCE_CHANGED 334
 #define SWITCHBLADE_MENU_AUDIO_READY        335
+// b is 0 for search results, else the finished SWITCHBLADE_PHOTOS_OP_*, negative when it failed.
+#define SWITCHBLADE_MENU_PHOTOS_READY       336
 #define SWITCHBLADE_MENU_CONTEXT_READY      401
 #define SWITCHBLADE_MENU_EMOJI_SEMANTIC_READY 411
 // A scheduled paste returns a ticket (>1). Event b is +ticket for dispatch or -ticket for cancellation.
@@ -185,6 +187,13 @@ _Static_assert(offsetof(ConfettiUniforms, field_dv) == 76, "ConfettiUniforms.fie
 #define SWITCHBLADE_THUMB_CARD    3u
 #define SWITCHBLADE_THUMB_PREVIEW 4u
 #define SWITCHBLADE_THUMB_CONTACT 5u
+#define SWITCHBLADE_THUMB_PHOTO   6u
+
+// Apple Photos operations for switchblade_mac_photos_action.
+#define SWITCHBLADE_PHOTOS_OP_OPEN                1u
+#define SWITCHBLADE_PHOTOS_OP_COPY                2u
+#define SWITCHBLADE_PHOTOS_OP_LIBRARY_SETTINGS    3u
+#define SWITCHBLADE_PHOTOS_OP_AUTOMATION_SETTINGS 4u
 
 // Application lifecycle operations for switchblade_mac_app_lifecycle.
 #define SWITCHBLADE_APP_OP_QUIT       1u
@@ -299,6 +308,9 @@ uint64_t switchblade_mac_screen_ocr(uint64_t host);
 uint64_t switchblade_mac_screen_ocr_read(uint64_t host, uint8_t *buf, uint64_t cap);
 uint64_t switchblade_mac_screenshots_search(uint64_t host, uint64_t seq, const uint8_t *query, uint64_t query_len);
 uint64_t switchblade_mac_screenshots_read(uint64_t host, uint8_t *buf, uint64_t cap);
+uint64_t switchblade_mac_photos_search(uint64_t host, uint64_t seq, const uint8_t *query, uint64_t query_len, uint64_t may_prompt);
+uint64_t switchblade_mac_photos_read(uint64_t host, uint8_t *buf, uint64_t cap);
+uint64_t switchblade_mac_photos_action(uint64_t host, uint64_t token, uint64_t op);
 
 // Dictionary + Thesaurus + Etymology.
 uint64_t switchblade_mac_dict_lookup(const uint8_t *query, uint64_t query_len, uint8_t *buf, uint64_t cap);
@@ -378,6 +390,7 @@ uint64_t switchblade_mac_open_file_with(const uint8_t *file_path, uint64_t file_
 int64_t  switchblade_mac_app_lifecycle(const uint8_t *path_or_bid, uint64_t len, uint64_t op);
 uint64_t switchblade_mac_system_command(uint64_t op);
 uint64_t switchblade_mac_open_url(const uint8_t *url, uint64_t url_len);
+uint64_t switchblade_mac_open_web_app_url(const uint8_t *url, uint64_t url_len);
 
 // Weather locale, shared async HTTP, schedule, TCC permissions.
 uint64_t switchblade_mac_weather_locale(uint8_t *buf, uint64_t cap);

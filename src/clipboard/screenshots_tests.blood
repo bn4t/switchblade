@@ -65,6 +65,9 @@ priv layer ScreenshotLookupErr2: Lookup {
     fn screen_ocr_read(host: HostHandle) -> str { let _ = host; "" }
     fn screenshots_search(host: HostHandle, seq: u64, query: str) -> bool { let _ = host; let _ = seq; let _ = query; true }
     fn screenshots_read(host: HostHandle) -> str { let _ = host; "ERR\t2\tunavailable\n" }
+    fn photos_search(host: HostHandle, seq: u64, query: str, may_prompt: bool) -> bool { let _ = host; let _ = seq; let _ = query; let _ = may_prompt; false }
+    fn photos_read(host: HostHandle) -> str { let _ = host; "" }
+    fn photos_action(host: HostHandle, token: u64, op: u64) -> bool { let _ = host; let _ = token; let _ = op; false }
 }
 
 test "Search Screenshots discards prior remote hits on dispatch, Spotlight error, and rejected search" {

@@ -125,6 +125,7 @@ priv fn app_exec_root_action(mut st: LauncherState, mut vs: LauncherViewState, h
                 app_stage_create_event(mut st, mut vs, host, now_ns)
             }
             DisplayRowKind.Contact => app_enter_contact_from_root(mut st, mut vs, host, st.rows[row_idx].contact_idx.to_u64())
+            DisplayRowKind.Photo => app_photos_root_action(mut st, mut vs, host, row_idx, action, now_ns)
             DisplayRowKind.PluginInline => {
                 let uri = st.rows[row_idx].plugin_uri.clone()
                 let item_id = st.rows[row_idx].plugin_item_id.clone()
@@ -141,6 +142,9 @@ priv fn app_exec_root_action(mut st: LauncherState, mut vs: LauncherViewState, h
                 let c = st.live.contacts.items[cidx]
                 app_exec_contact_item_action(mut st, host, c, action, now_ns)
             }
+        }
+        RowActionKind.PhotoCopy | RowActionKind.PhotosShowAll => if rkind is DisplayRowKind.Photo {
+            app_photos_root_action(mut st, mut vs, host, row_idx, action, now_ns)
         }
         RowActionKind.UseInOpenDialog | RowActionKind.CopyForOpenDialog => app_exec_open_dialog_action(mut st, host, row_idx, action, now_ns)
         RowActionKind.RunAsAdmin => if row_can_run_as_admin(st.rows[row_idx], st.platform) {

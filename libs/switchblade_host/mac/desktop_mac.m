@@ -441,7 +441,7 @@ uint64_t switchblade_mac_should_suppress_blur(uint64_t host) {
         if ([NSColorPanel sharedColorPanelExists] && [[NSColorPanel sharedColorPanel] isVisible]) return 1uLL;
     }
     if (gui2_sys_schedule_perm_prompt_active() || gui2_notify_perm_prompt_active() || gui2_contacts_perm_prompt_active()) return 1uLL;
-    if (gui2_bluetooth_perm_prompt_active() || gui2_tabs_perm_prompt_active()) return 1uLL;
+    if (gui2_bluetooth_perm_prompt_active() || gui2_tabs_perm_prompt_active() || gui2_photos_perm_prompt_active()) return 1uLL;
     if (atomic_load(&g_ax_perm_prompt_active)) {
         if (!switchblade_mac_ax_is_trusted()) return 1uLL;
         atomic_store(&g_ax_perm_prompt_active, false);
@@ -498,6 +498,9 @@ void on_async_data_ready(void *ctx, int32_t menu_a) {
         desktop_reassert_key(d, false);
     }
     if (menu_a == SWITCHBLADE_MENU_CONTACTS_READY && gui2_contacts_perm_take_refocus()) {
+        desktop_reassert_key(d, false);
+    }
+    if (menu_a == SWITCHBLADE_MENU_PHOTOS_READY && gui2_photos_perm_take_refocus()) {
         desktop_reassert_key(d, false);
     }
 }

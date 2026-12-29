@@ -202,6 +202,8 @@ priv fn app_rebuild_rows(mut st: LauncherState, host: HostHandle) needs { AppSer
                 if st.scope is SearchScope.Root {
                     inject_root_clipboard_hits(mut st.rows, st.clipboard, st.overrides.clip_in_search, st.query, now_s, MAX_RESULTS)
                     inject_root_contact_hits(mut st.rows, st.live.contacts, st.overrides.contacts_opened, st.platform, st.query, MAX_RESULTS)
+                    app_photos_prepare_root(mut st, now_ns)
+                    photos_merge_root_rows(mut st.rows, st.live.photos, st.overrides.photos_in_search, st.query, st.rt.tz_offset_s)
                     app_plugin_inline_prepare(mut st, now_ns)
                     app_plugin_merge_inline_rows(mut st)
                 }
@@ -228,6 +230,7 @@ priv fn app_rebuild_rows(mut st: LauncherState, host: HostHandle) needs { AppSer
         ViewMode.Quicklinks => st.catalog.quicklink_indices = quicklinks_filter(st.catalog.quicklinks, st.query)
         ViewMode.Dictionary => app_dict_lookup(mut st, host, st.query, search: false)
         ViewMode.Gif => app_gif_rebuild(mut st)
+        ViewMode.Photos => app_photos_rebuild(mut st, now_ns)
         ViewMode.Tabs => {
             st.live.tabs.filtered = tabs_filter(st.live.tabs.items, st.query)
             st.live.tabs.selected = 0
@@ -372,6 +375,7 @@ priv fn app_enter_mode(mut st: LauncherState, mut vs: LauncherViewState, host: H
         ViewMode.Storage => app_storage_enter(mut st, host)
         ViewMode.Uninstall | ViewMode.Speedtest | ViewMode.Root | ViewMode.Clipboard | ViewMode.Emoji | ViewMode.Quicklinks => ()
         ViewMode.Gif => app_gif_on_enter(mut st)
+        ViewMode.Photos => app_photos_on_enter(mut st, host)
         ViewMode.Plugin => if !st.is_live() && st.live.plugin.slug.len() == 0 && (st.live.plugin.view is .None) {
             st.live.plugin = plugin_demo_state()
         }
@@ -524,6 +528,7 @@ priv fn app_open_actions(mut st: LauncherState, host: HostHandle) needs { AppSer
         ViewMode.Dictionary => build_dict_actions_for(st.dict, st.platform)
         ViewMode.Timers => build_timers_view_actions(st.live.timers)
         ViewMode.Gif => build_gif_actions(st)
+        ViewMode.Photos => build_photos_actions(st)
         ViewMode.Tabs => build_tabs_view_actions(st.live.tabs)
         ViewMode.Storage => storage_actions(st)
         ViewMode.Windows => build_windows_mode_actions(st)
@@ -573,6 +578,7 @@ priv fn app_run_system_action(mut st: LauncherState, mut vs: LauncherViewState, 
         SystemAction.OpenPasteDeck => app_open_paste_deck(mut st, mut vs, host, true, now_ns)
         SystemAction.OpenEmoji => app_enter_mode(mut st, mut vs, host, ViewMode.Emoji)
         SystemAction.OpenGif => app_enter_mode(mut st, mut vs, host, ViewMode.Gif)
+        SystemAction.OpenPhotos => app_enter_mode(mut st, mut vs, host, ViewMode.Photos)
         SystemAction.OpenCamera => app_enter_mode(mut st, mut vs, host, ViewMode.Camera)
         SystemAction.OpenProcesses => app_enter_mode(mut st, mut vs, host, ViewMode.Processes)
         SystemAction.OpenWeather => app_enter_mode(mut st, mut vs, host, ViewMode.Weather)

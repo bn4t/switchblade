@@ -311,16 +311,21 @@ static uint8_t *decode_thumb_straight_rgba(
     uint16_t *out_w,
     uint16_t *out_h
 ) {
-    CGImageSourceRef src;
-    if (kind == SWITCHBLADE_THUMB_CONTACT) {
+    CGImageSourceRef src = NULL;
+    if (kind == SWITCHBLADE_THUMB_PHOTO) {
+        // PhotoKit hands over finished pixels, not a file.
+    } else if (kind == SWITCHBLADE_THUMB_CONTACT) {
         src = contact_thumb_source(bytes, len);
+    } else if (kind == THUMB_CARD_DATA) {
+        src = contact_image_source([NSData dataWithBytesNoCopy:(void *)bytes length:len freeWhenDone:NO]);
+        kind = SWITCHBLADE_THUMB_CARD;
     } else {
         CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, bytes, (CFIndex)len, false);
         if (!url) return NULL;
         src = CGImageSourceCreateWithURL(url, (__bridge CFDictionaryRef)@{ (__bridge NSString *)kCGImageSourceShouldCache: @NO });
         CFRelease(url);
     }
-    if (!src) return NULL;
+    if (!src && kind != SWITCHBLADE_THUMB_PHOTO) return NULL;
 
     NSInteger max_px = (kind == SWITCHBLADE_THUMB_PREVIEW) ? 1536 : ((kind == SWITCHBLADE_THUMB_CARD) ? 512 : 128);
     NSDictionary *opts = @{
@@ -331,12 +336,13 @@ static uint8_t *decode_thumb_straight_rgba(
         (__bridge NSString *)kCGImageSourceShouldCacheImmediately: @NO,
     };
     size_t frame = 0;
-    CFStringRef type = CGImageSourceGetType(src);
+    CFStringRef type = src ? CGImageSourceGetType(src) : NULL;
     if (kind == SWITCHBLADE_THUMB_CARD && req_pw <= 32 * scale && type && CFEqual(type, CFSTR("com.apple.icns"))) {
         frame = select_icon_frame(src, req_pw <= 16 * scale ? 32 : 64);
     }
-    CGImageRef cg = CGImageSourceCreateThumbnailAtIndex(src, frame, (__bridge CFDictionaryRef)opts);
-    CFRelease(src);
+    CGImageRef cg = src ? CGImageSourceCreateThumbnailAtIndex(src, frame, (__bridge CFDictionaryRef)opts)
+        : photo_thumb_copy(bytes, len, req_pw, req_ph);
+    if (src) CFRelease(src);
     if (!cg) return NULL;
 
     size_t sw = CGImageGetWidth(cg);
@@ -382,7 +388,7 @@ static uint8_t *decode_thumb_straight_rgba(
         clip_r = (CGFloat)pw * 0.27;
     } else if (kind == SWITCHBLADE_THUMB_CONTACT) {
         clip_r = pw * 0.24;
-    } else if (kind == SWITCHBLADE_THUMB_CARD) {
+    } else if (kind == SWITCHBLADE_THUMB_CARD || kind == SWITCHBLADE_THUMB_PHOTO) {
         CGFloat r_pt = (rad_milli > 0u) ? ((CGFloat)rad_milli / 16.0) : 8.0;
         clip_r = fmin(r_pt * (CGFloat)scale, fmin((CGFloat)pw, (CGFloat)ph) * 0.5);
     } else {
@@ -450,15 +456,6 @@ static void commit_ready_thumb(SwitchbladeThumbCache *tc, uint64_t key, uint64_t
     if (wake && tc->host != 0) {
         (void)blood_ui_post_event(tc->host, SWITCHBLADE_EV_TICK, 0u, SWITCHBLADE_TICK_ANIMATION, 0);
     }
-}
-
-static bool thumb_is_demo_process(void) {
-    const char *env = getenv("SWITCHBLADE_DEMO");
-    if (env && env[0] != '\0' && strcmp(env, "0") != 0) return true;
-    for (NSString *arg in [NSProcessInfo processInfo].arguments) {
-        if ([arg isEqualToString:@"--demo"]) return true;
-    }
-    return false;
 }
 
 SwitchbladeThumbCache *switchblade_thumbs_create(uint64_t host, bool headless) {
@@ -537,7 +534,7 @@ uint64_t switchblade_thumbs_resolve(
         pw = 96; ph = 96; rad_key = 0;
     } else if (kind == SWITCHBLADE_THUMB_MINI || kind == SWITCHBLADE_THUMB_FAVICON) {
         pw = 64u; ph = 64u; rad_key = 0u;
-    } else if (kind == SWITCHBLADE_THUMB_CARD) {
+    } else if (kind == SWITCHBLADE_THUMB_CARD || kind == SWITCHBLADE_THUMB_PHOTO) {
         int rw = (int)roundf(w_pt * sc);
         int rh = (int)roundf(h_pt * sc);
         if (rw < 8) rw = 8;
@@ -557,6 +554,11 @@ uint64_t switchblade_thumbs_resolve(
         return 0;
     }
 
+    if (kind == SWITCHBLADE_THUMB_PHOTO) {
+        bool demo = false;
+        if (!photo_thumb_token(spec, (size_t)spec_len, &demo) || demo != tc->no_network) return 0;
+    }
+
     uint64_t key = token ? CONTACT_KEY | token : thumb_cache_key(kind, pw, ph, rad_key, spec, (size_t)spec_len);
     for (uint32_t i = 0; i < THUMB_SLOT_CAP; i++) {
         if (tc->slots[i].used && tc->slots[i].key == key) {
@@ -565,9 +567,8 @@ uint64_t switchblade_thumbs_resolve(
         }
     }
 
-    if (kind == SWITCHBLADE_THUMB_FAVICON && tc->no_network) {
-        return 0;
-    }
+    bool remote = thumb_is_remote(kind, spec, spec_len);
+    if ((kind == SWITCHBLADE_THUMB_FAVICON || remote) && tc->no_network) return 0;
 
     uint64_t phash = (kind != SWITCHBLADE_THUMB_FAVICON) ? g2_fnv1a64_nonzero(spec, (size_t)spec_len) : 0uLL;
 
@@ -686,6 +687,14 @@ uint64_t switchblade_thumbs_resolve(
                     fetchGoogleFallback();
                 }
             }
+        });
+    } else if (remote) {
+        dispatch_async(tc->q, ^{
+            fetch_remote_image(tc, spec_copy, ^(NSData *data) {
+                uint16_t w = 0, h = 0;
+                uint8_t *rgba = data ? decode_thumb_straight_rgba(THUMB_CARD_DATA, data.bytes, data.length, pw, ph, rad_key, sc, &w, &h) : NULL;
+                commit_ready_thumb(tc, key, phash, w, h, rgba);
+            });
         });
     } else {
         dispatch_async(tc->q, ^{

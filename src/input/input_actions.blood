@@ -76,6 +76,7 @@ priv fn app_copy_shortcut_action(st: LauncherState, shift: bool) -> Option<RowAc
                     DisplayRowKind.Command => act_when(shift, RowActionKind.CopyResult)
                     DisplayRowKind.Snippet => .Some(RowActionKind.CopySnippet)
                     DisplayRowKind.Extension => act_when(shift, RowActionKind.CopyName)
+                    DisplayRowKind.Photo => act_when(!shift && st.rows[st.selected].uri_key != PHOTOS_ALL_URI, RowActionKind.PhotoCopy)
                     DisplayRowKind.Contact => contact_copy_chord(contact_capability(ContactPresence { email: st.rows[st.selected].contact_has_email, phone: st.rows[st.selected].contact_has_phone }), shift)
                     DisplayRowKind.OpenCodeSession => act_when(!shift, RowActionKind.OcCopySessionId)
                 }
@@ -98,6 +99,7 @@ priv fn app_copy_shortcut_action(st: LauncherState, shift: bool) -> Option<RowAc
         ViewMode.Weather => act_when(shift, RowActionKind.WeatherCopySummary)
         ViewMode.Translate => act_when(!shift, RowActionKind.TranslateCopy)
         ViewMode.Dictionary => .Some(if st.dict.tab is DictTab.Thesaurus { RowActionKind.DictCopySynonym } else if st.dict.tab is DictTab.Etymology { RowActionKind.DictCopyEtymology } else { RowActionKind.DictCopyDefinition })
+        ViewMode.Photos => act_when(!shift && st.selected < st.live.photos.items.len(), RowActionKind.PhotoCopy)
         ViewMode.Gif => act_when(st.live.gif.request is .None && st.selected < st.live.gif.hits.len(), if shift { RowActionKind.CopyPath } else { RowActionKind.CopyFile })
         ViewMode.Tabs => .Some(RowActionKind.TabCopyUrl)
         ViewMode.Uninstall | ViewMode.Windows | ViewMode.MenuItems | ViewMode.Plugin => .None
@@ -267,6 +269,7 @@ priv fn app_dispatch_picked_action(mut st: LauncherState, mut vs: LauncherViewSt
         ViewMode.Dictionary => app_exec_dict_action(mut st, host, act_kind, now_ns)
         ViewMode.Timers => app_exec_timer_action(mut st, host, act_kind, payload_idx, now_ns)
         ViewMode.Gif => app_gif_action(mut st, host, act_kind, now_ns)
+        ViewMode.Photos => app_photos_action(mut st, host, act_kind, now_ns)
         ViewMode.Tabs => app_exec_tab_action(mut st, host, act_kind, now_ns)
         ViewMode.Windows => if app_is_window_layout_action(act_kind) { app_exec_window_layout_action(mut st, host, act_kind, payload_idx, now_ns) } else { app_exec_window_action(mut st, host, act_kind, now_ns) }
         ViewMode.CalcHistory => app_exec_calc_history_action(mut st, host, act_kind, now_ns)

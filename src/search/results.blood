@@ -33,6 +33,7 @@ pub enum DisplayRowKind {
     OpenCodeSession,
     CalendarCreate,
     Contact,
+    Photo,
 }
 
 pub struct DisplayRow {
@@ -71,6 +72,8 @@ pub struct DisplayRow {
     pub plugin_uri: str = ""
     pub plugin_item_id: str = ""
     pub plugin_completion: str = ""
+    /// Picture over a plugin row's icon tile, on a host its plugin may contact.
+    pub image_url: str = ""
     pub proc_pid: u32 = 0
     pub proc_port: u16 = 0
     pub clip_id: ClipId = ClipId { raw: 0 }
@@ -653,7 +656,7 @@ priv fn row_can_pin(row: DisplayRow) -> bool {
         DisplayRowKind.App => row.app_lifecycle is .None
         DisplayRowKind.Command => row.uri_key != DIRECT_PATH_URI_KEY
         DisplayRowKind.Entry | DisplayRowKind.Quicklink | DisplayRowKind.Snippet | DisplayRowKind.Script | DisplayRowKind.Extension | DisplayRowKind.Pane => true
-        DisplayRowKind.Calc | DisplayRowKind.Convert | DisplayRowKind.Stock | DisplayRowKind.Color | DisplayRowKind.DateTime | DisplayRowKind.Dictionary | DisplayRowKind.Timer | DisplayRowKind.BrowserTab | DisplayRowKind.Process | DisplayRowKind.Emoji | DisplayRowKind.Clipboard | DisplayRowKind.Transform | DisplayRowKind.OpenCodeSession | DisplayRowKind.CalendarCreate | DisplayRowKind.Contact | DisplayRowKind.PluginInline => false
+        DisplayRowKind.Photo | DisplayRowKind.Calc | DisplayRowKind.Convert | DisplayRowKind.Stock | DisplayRowKind.Color | DisplayRowKind.DateTime | DisplayRowKind.Dictionary | DisplayRowKind.Timer | DisplayRowKind.BrowserTab | DisplayRowKind.Process | DisplayRowKind.Emoji | DisplayRowKind.Clipboard | DisplayRowKind.Transform | DisplayRowKind.OpenCodeSession | DisplayRowKind.CalendarCreate | DisplayRowKind.Contact | DisplayRowKind.PluginInline => false
     }
 }
 
@@ -705,6 +708,7 @@ priv fn build_actions_for_row(
         DisplayRowKind.Transform => build_transform_actions(row_transform_pastes(row))
         DisplayRowKind.OpenCodeSession => build_oc_session_row_actions(row.oc_status)
         DisplayRowKind.CalendarCreate => build_calendar_create_root_actions()
+        DisplayRowKind.Photo => build_photo_root_actions(row)
         DisplayRowKind.Contact => build_contact_actions_flags(platform, contact_capability(ContactPresence { email: row.contact_has_email, phone: row.contact_has_phone }), true)
     }
     if row_can_pin(row) {
@@ -766,6 +770,7 @@ priv fn row_primary_label(row: DisplayRow) -> str {
         DisplayRowKind.Transform => if row_transform_pastes(row) { "Paste" } else { "Copy" }
         DisplayRowKind.Pane => "Open"
         DisplayRowKind.Contact => "Open"
+        DisplayRowKind.Photo => if row.uri_key == PHOTOS_ALL_URI { "Show All" } else { "Open" }
         DisplayRowKind.OpenCodeSession => "Steer"
         DisplayRowKind.CalendarCreate => "Review Event"
     }

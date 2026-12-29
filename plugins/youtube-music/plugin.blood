@@ -1,5 +1,6 @@
 /// YouTube Music song search: type a track, press Return to play it on music.youtube.com.
-/// `search` is a full view; `songs` adds the top matches to the launcher's main search.
+/// `search` is a full view; `songs` answers `m <song>` in the launcher's main search. Text without
+/// that prefix never leaves this computer.
 ///
 /// Uses the search endpoint behind the YouTube Music web app. It needs no account or key, but it is
 /// undocumented, so every view keeps an action that opens the same search on the website.
@@ -18,11 +19,10 @@ priv const RUNS_PATH: str = "flexColumns.musicResponsiveListItemFlexColumnRender
 priv const COLUMN_SEPARATOR: str = " • "
 /// Wait for a pause in typing before searching.
 priv const TYPING_PAUSE_MS: u32 = 200
-/// Main-search limits: a few rows under the normal results, and only for text that could be a song.
-priv const INLINE_MAX_SONGS: u64 = 3
-priv const INLINE_MIN_CHARS: u64 = 3
-priv const INLINE_MAX_CHARS: u64 = 60
-priv const INLINE_MAX_WORD: u64 = 24
+/// Main-search limits, in rows and in bytes after and with the prefix.
+priv const INLINE_MAX_SONGS: u64 = 5
+priv const INLINE_MIN_CHARS: u64 = 2
+priv const INLINE_MAX_CHARS: u64 = 100
 
 pub struct Song {
     pub id: str
@@ -109,6 +109,15 @@ pub fn song_url(id: str) -> str {
     plugin.append_query_params(WATCH_URL, [plugin.QueryParam { name: "v", value: id.clone() }])
 }
 
+/// The song's cover: YouTube centers it in a 320×180 picture and the launcher crops the sides.
+pub fn cover_url(id: str) -> str {
+    for i in 0..id.len() {
+        let b = id.byte(i)
+        if !std.text.is_ascii_alnum(b) && b != '-' && b != '_' { return "music.note" }
+    }
+    "https://i.ytimg.com/vi/$id/mqdefault.jpg"
+}
+
 pub fn web_search_url(query: str) -> str {
     plugin.append_query_params(WEB_SEARCH_URL, [plugin.QueryParam { name: "q", value: query.clone() }])
 }
@@ -164,30 +173,23 @@ priv fn set_query(mut s: State, text: str) needs { plugin.Http, plugin.Timer } {
     }
 }
 
-/// True when main-search text could be a song or artist. Everything else stays on this computer:
-/// links, paths, email addresses, sums, and long unbroken strings such as keys and tokens.
-pub fn could_be_song(query: str) -> bool {
-    if query.len() < INLINE_MIN_CHARS || query.len() > INLINE_MAX_CHARS { return false }
-    let word: u64 = 0
-    let has_letter = false
-    for i in 0..query.len() {
-        let b = query.byte(i)
-        if b == '/' || b == '\\' || b == '@' || b == '=' || b == '~' || b == '{' || b == '<' { return false }
-        if b >= 0x80 || (std.text.is_ascii_alnum(b) && !(b >= '0' && b <= '9')) { has_letter = true }
-        word = if b == ' ' { 0 } else { word + 1 }
-        if word > INLINE_MAX_WORD && b < 0x80 { return false }
-    }
-    has_letter
+/// The song named in main search: the text after a leading `m `. None means this isn't for YouTube
+/// Music, and nothing is sent.
+pub fn song_query(text: str) -> Option<str> {
+    let t = std.text.trim(text)
+    if t.len() < 2 || t.len() > INLINE_MAX_CHARS || (t.byte(0) != 'm' && t.byte(0) != 'M') || t.byte(1) != ' ' { return .None }
+    let query = std.text.trim(t[2..t.len()])
+    if query.len() < INLINE_MIN_CHARS { .None } else { .Some(query.clone()) }
 }
 
 /// Search straight away: the launcher already waits for a pause before it sends main-search text.
 priv fn set_inline_query(mut s: State, text: str) needs { plugin.Http, plugin.Timer } {
-    let query = std.text.trim(text).clone()
+    let query = song_query(text) ?? ""
     if query == s.query { return }
     stop_pending(mut s)
     s.songs = []
     s.query = query
-    if could_be_song(s.query) { start_search(mut s) }
+    start_search(mut s)
 }
 
 priv fn open_url(mut s: State, url: str) needs { plugin.Shell } {
@@ -249,7 +251,7 @@ pub fn draw(s: State) -> plugin.View {
         if s.inline && items.len() >= INLINE_MAX_SONGS { break }
         items.push(plugin.item(song.id, song.title,
             subtitle: if song.album.is_empty() { song.artist.clone() } else { "${song.artist} · ${song.album}" },
-            icon: "music.note",
+            icon: cover_url(song.id),
             tint: "red",
             accessory: song.duration.clone(),
             actions: [

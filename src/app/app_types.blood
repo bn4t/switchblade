@@ -27,6 +27,7 @@ pub enum ViewMode {
     Settings,
     AppIcon,
     Contacts,
+    Photos,
     SystemMonitor,
     Translate,
     Onboarding,

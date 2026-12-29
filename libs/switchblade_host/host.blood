@@ -12,6 +12,14 @@ pub const THUMB_CARD: u64 = 3u64
 pub const THUMB_PREVIEW: u64 = 4u64
 /// Snapshot-scoped contact thumbnail; never a file path or URL.
 pub const THUMB_CONTACT: u64 = 5
+/// Session token of an Apple Photos item; never a library identifier, file path or URL.
+pub const THUMB_PHOTO: u64 = 6
+
+/// `DesktopHost.photos_action` operations.
+pub const PHOTOS_OP_OPEN: u64 = 1
+pub const PHOTOS_OP_COPY: u64 = 2
+pub const PHOTOS_OP_LIBRARY_SETTINGS: u64 = 3
+pub const PHOTOS_OP_AUTOMATION_SETTINGS: u64 = 4
 
 /// `DesktopHost.app_lifecycle` operation codes: Quit, Force Quit, Restart, Hide, and Unhide.
 pub const APP_OP_QUIT: u64 = 1u64
@@ -195,6 +203,13 @@ pub extern service DesktopHost {
     fn screenshots_search(host: u64, seq: u64, query: [u8]) -> u64 = "switchblade_mac_screenshots_search"
     /// Consume the latest screenshot search TSV payload into buf; 0 when none is ready.
     fn screenshots_read(host: u64, mut buf: [u8]) -> u64 = "switchblade_mac_screenshots_read"
+    /// Start an async Apple Photos search (empty query: newest items) or cancel it (seq == 0). `may_prompt`
+    /// allows the macOS Photos and Automation dialogs.
+    fn photos_search(host: u64, seq: u64, query: [u8], may_prompt: u64) -> u64 = "switchblade_mac_photos_search"
+    /// Consume the latest Photos search TSV payload into buf; 0 when none is ready.
+    fn photos_read(host: u64, mut buf: [u8]) -> u64 = "switchblade_mac_photos_read"
+    /// Run a `PHOTOS_OP_*` on the item named by a session token.
+    fn photos_action(host: u64, token: u64, op: u64) -> u64 = "switchblade_mac_photos_action"
 
     fn dict_lookup(query: [u8], mut buf: [u8]) -> u64 = "switchblade_mac_dict_lookup"
     fn dict_request(host: u64, query: [u8]) -> u64 = "switchblade_mac_dict_request"
@@ -268,6 +283,8 @@ pub extern service DesktopHost {
     /// Keep Awake, Finder hidden files, microphone mute, disk eject, and notification dismissal (`SYS_OP_*`).
     fn system_command(op: u64) -> u64 = "switchblade_mac_system_command"
     fn open_url(url: [u8]) -> u64 = "switchblade_mac_open_url"
+    /// Opens an https URL in the Chrome app installed for its site; 0 when there is none (always off macOS).
+    fn open_web_app_url(url: [u8]) -> u64 = "switchblade_mac_open_web_app_url"
 
     /// The temperature unit and region the weather defaults to, as `F|C|-<TAB>REGION`.
     fn weather_locale(mut buf: [u8]) -> u64 = "switchblade_mac_weather_locale"

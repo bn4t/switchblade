@@ -142,6 +142,16 @@ priv fn plugin_pick_symbol(icon: str, fallback: str) -> str {
     else { EXT_DEFAULT_SYMBOL }
 }
 
+/// An item's icon when it is a picture: an `https://` address on a host the plugin may contact, else "".
+priv fn plugin_image_url(icon: str, grants: plugin.Grants) -> str {
+    if icon.starts_with("https://") && plugin.url_host_allowed(icon, grants.http) { icon.clone() } else { "" }
+}
+
+/// Lay the picture over the icon tile, which shows until it loads and stays if it can't.
+priv fn view_emit_plugin_image(mut vs: LauncherViewState, rect: ui.Rect, clip: ui.Rect, url: str, ov: u8) {
+    if url.len() > 0 { view_emit_icon(mut vs, row_icon_tile_rect(rect), clip, url, ICON_THUMB | ov, 0, RADIUS_ICON, IconTint.Native) }
+}
+
 priv fn plugin_pick_tint(raw: str, fallback: ExtTint) -> ExtTint {
     if raw.len() == 0 { fallback } else { ext_tint_parse(raw) ?? fallback }
 }
@@ -164,6 +174,7 @@ priv fn plugin_emit_list_row(
     let sym = plugin_pick_symbol(it.icon, ps.symbol)
     let tint = plugin_pick_tint(it.tint, ps.tint)
     view_emit_ext_icon(mut vs, row_icon_rect(ry), clip, "", sym, tint, ExtIconOptions { selected: is_sel })
+    view_emit_plugin_image(mut vs, row_icon_rect(ry), clip, plugin_image_url(it.icon, ps.grants), 0)
     let acc_w: f32 = if it.accessory.len() > 0 {
         std.num.clamp(it.accessory.len().to_f32() * 7.2 + 8.0, 24.0, 120.0)
     } else {

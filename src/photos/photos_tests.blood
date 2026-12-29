@@ -1,0 +1,131 @@
+/// Photos search: reply parsing, which Root text reaches Photos, debounce and stale replies against a
+/// fake Photos, and row placement. Never opens the real library.
+namespace switchblade
+
+priv const PHOTOS_TEST_REPLY: str = "OK\t1\t490\nP\t7\t1710201600\t4032\t3024\t0\t0\nP\t8\t-86400\t1920\t1080\t1\t75\nP\t9\t0\t0\t0\t0\t0\nP\t10\t1600000000\t10\t10\t0\t0\n"
+
+/// Photos that accepts every search and answers request 1.
+priv layer PhotosAnswers: Lookup {
+    fn dict_lookup(query: str) -> str { let _ = query; "" }
+    fn dict_request(host: HostHandle, query: str) -> bool { let _ = host; let _ = query; false }
+    fn dict_read(host: HostHandle) -> str { let _ = host; "" }
+    fn emoji_semantic_init(host: HostHandle, tsv: str) -> bool { let _ = host; let _ = tsv; false }
+    fn emoji_semantic_query(host: HostHandle, query: str) -> str { let _ = host; let _ = query; "" }
+    fn ocr_image(host: HostHandle, path: str) -> bool { let _ = host; let _ = path; false }
+    fn ocr_worker(path: str, join_newline: bool) -> u8 { let _ = path; let _ = join_newline; 1 }
+    fn ocr_drain(host: HostHandle) -> Vec<str> { let _ = host; [] }
+    fn screen_ocr(host: HostHandle) -> bool { let _ = host; false }
+    fn screen_ocr_read(host: HostHandle) -> str { let _ = host; "" }
+    fn screenshots_search(host: HostHandle, seq: u64, query: str) -> bool { let _ = host; let _ = seq; let _ = query; false }
+    fn screenshots_read(host: HostHandle) -> str { let _ = host; "" }
+    fn photos_search(host: HostHandle, seq: u64, query: str, may_prompt: bool) -> bool { let _ = host; let _ = seq; let _ = query; let _ = may_prompt; true }
+    fn photos_read(host: HostHandle) -> str { let _ = host; PHOTOS_TEST_REPLY }
+    fn photos_action(host: HostHandle, token: u64, op: u64) -> bool { let _ = host; let _ = token; let _ = op; true }
+}
+
+test "a Photos reply becomes dated items and an older or unreadable reply is ignored" {
+    let p = PhotosState { in_flight: true, req_seq: 1, asked: "ada" }
+    assert !PhotosState.apply(mut p, "") && !PhotosState.apply(mut p, "OK\t0\t1\nP\t1\t0\t1\t1\t0\t0\n")
+    assert p.in_flight && p.items.len() == 0
+    assert PhotosState.apply(mut p, PHOTOS_TEST_REPLY)
+    assert !p.in_flight && p.total == 490 && p.items.len() == 4 && PhotosState.answers(p, "ada") && !PhotosState.answers(p, "")
+    assert photo_date_label(p.items[0], 0) == "Mar 12, 2024" && photo_detail_label(p.items[0]) == "Photo · 4032×3024"
+    assert photo_date_label(p.items[1], 0) == "Dec 31, 1969" && photo_detail_label(p.items[1]) == "Video · 1:15"
+    assert photo_date_label(p.items[2], 0) == "No date"
+    // A second copy of the same reply answers nothing.
+    assert !PhotosState.apply(mut p, PHOTOS_TEST_REPLY)
+}
+
+test "each refusal says what is missing, and missing permission stops Root from asking again" {
+    let cases: [(str, PhotosStatus, bool); 4] = [
+        ("prompt", PhotosStatus.NeedsAccess, true), ("denied", PhotosStatus.LibraryDenied, true),
+        ("automation", PhotosStatus.AutomationDenied, true), ("unavailable", PhotosStatus.Unavailable, false),
+    ]
+    for c in cases {
+        let (why, status, blocked) = c
+        let p = PhotosState { in_flight: true, req_seq: 3, items: [PhotoItem { token: "1" }], total: 1 }
+        assert PhotosState.apply(mut p, "ERR\t3\t$why\n")
+        assert p.status == status && PhotosState.is_blocked(p) == blocked && p.items.len() == 0
+        assert photos_empty_state(p, "").hint_label.len() > 0
+    }
+}
+
+test "only Root text that could name something reaches Photos" {
+    for ok in ["ben", "Zürich", "golden retriever", "beach 2019"] { assert photos_root_query_ok(ok) }
+    for no in ["", "be", "12+30", "2024", "/usr/bin", "https://x.y", "a@b.c", "x=1", "~/doc"] { assert !photos_root_query_ok(no) }
+}
+
+test "photo rows sit between the launcher's results and the web-search row" {
+    let p = PhotosState { in_flight: true, req_seq: 1, asked: "ada" }
+    assert PhotosState.apply(mut p, PHOTOS_TEST_REPLY)
+    let app = DisplayRow { kind: DisplayRowKind.App, title: "Ada", subtitle: "", kind_label: "", copy_text: "", uri_key: "app:ada" }
+    let web = DisplayRow { kind: DisplayRowKind.Quicklink, title: "Search", subtitle: "", kind_label: "Search Web", copy_text: "" }
+    let rows: Vec<DisplayRow> = [app.clone(), web.clone()]
+    photos_merge_root_rows(mut rows, p, true, " ada ", 0)
+    assert rows.len() == 6 && rows[0].uri_key == "app:ada" && rows[5].kind_label == "Search Web"
+    assert rows[1].uri_key == PHOTOS_ALL_URI && rows[1].subtitle == "490 matches in Apple Photos"
+    assert rows[2].uri_key == "photo:7" && photo_row_item(rows[2], p) is .Some && photo_row_item(rows[1], p) is .None
+    assert !row_can_pin(rows[2]) && !row_can_pin(rows[1])
+    let off: Vec<DisplayRow> = [app.clone(), web.clone()]
+    photos_merge_root_rows(mut off, p, false, "ada", 0)
+    photos_merge_root_rows(mut off, p, true, "adam", 0)
+    assert off.len() == 2
+}
+
+test "Root waits for a pause, asks once, and shows the answer" {
+    provide { std.sys.Host } {
+        provide { AppTest } {
+            provide { PhotosAnswers } {
+                let host = HostHandle { raw: 0 }
+                let st = test_launcher(ViewMode.Root, false)
+                st.platform = Platform.MacOS
+                st.visible = true
+                st.query = "ada"
+                app_photos_prepare_root(mut st, 1000)
+                assert st.live.photos.due_ns == 0
+                st.overrides.photos_in_search = true
+                app_photos_prepare_root(mut st, 1000)
+                let due = st.live.photos.due_ns
+                assert due == 1000 + PHOTOS_ROOT_DEBOUNCE_NS && photos_wait_ms(st, 5000, 1000) == 300
+                // Rebuilding for another reason neither restarts the wait nor sends early.
+                app_photos_prepare_root(mut st, 2000)
+                app_photos_tick(mut st, host, due - 1)
+                assert st.live.photos.due_ns == due && !st.live.photos.in_flight
+                app_photos_tick(mut st, host, due)
+                assert st.live.photos.in_flight && st.live.photos.asked == "ada" && st.live.photos.due_ns == 0
+                app_photos_prepare_root(mut st, due + 1)
+                assert st.live.photos.due_ns == 0
+                app_photos_on_ready(mut st, host, 0, due + 2)
+                assert root_has_photo(st) && !st.live.photos.in_flight
+                // Hiding the panel drops a search that hasn't been sent.
+                st.query = "beach"
+                app_photos_prepare_root(mut st, due + 3)
+                assert st.live.photos.due_ns > 0
+                st.visible = false
+                app_photos_tick(mut st, host, due * 9)
+                assert st.live.photos.due_ns == 0 && !st.live.photos.in_flight
+            }
+        }
+    }
+}
+
+test "opening the view turns on Root rows once, and the choice survives a restart" {
+    provide { std.sys.Host } {
+        provide { AppTest } {
+            let host = HostHandle { raw: 0 }
+            let vs = LauncherViewState.new()
+            let st = test_launcher(ViewMode.Root, true)
+            st.platform = Platform.MacOS
+            app_enter_mode(mut st, mut vs, host, ViewMode.Photos)
+            assert st.mode is ViewMode.Photos && st.live.photos.items.len() == 12 && st.overrides.photos_in_search
+            app_photos_action(mut st, host, RowActionKind.PhotosToggleRoot, 1)
+            assert !st.overrides.photos_in_search
+            let saved = OverrideStore.decode_tsv(OverrideStore.encode_tsv(st.overrides))
+            assert !saved.photos_in_search && saved.photos_in_search_set
+            app_enter_mode(mut st, mut vs, host, ViewMode.Photos)
+            assert !st.overrides.photos_in_search
+            app_photos_show_all(mut st, mut vs, host, "ada")
+            assert st.query == "ada" && st.live.photos.items.len() == 4
+        }
+    }
+}

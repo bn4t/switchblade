@@ -627,6 +627,10 @@ priv fn render_launcher(
             render_gif_view(mut vs, st, sy, options, full_clip)
             false
         }
+        ViewMode.Photos => {
+            render_photos_view(mut vs, st, sy, options, full_clip)
+            false
+        }
         ViewMode.Tabs => {
             render_browser_tabs_view(mut vs, st.panel.glass, st.live.tabs, st.query, st.input.query_w, sy, options, st.overlay.actions, st.overlay.toast, full_clip)
             false

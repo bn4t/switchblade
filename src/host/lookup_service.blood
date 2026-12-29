@@ -16,6 +16,9 @@ pub service Lookup {
     fn screen_ocr_read(host: HostHandle) -> str
     fn screenshots_search(host: HostHandle, seq: u64, query: str) -> bool
     fn screenshots_read(host: HostHandle) -> str
+    fn photos_search(host: HostHandle, seq: u64, query: str, may_prompt: bool) -> bool
+    fn photos_read(host: HostHandle) -> str
+    fn photos_action(host: HostHandle, token: u64, op: u64) -> bool
 }
 
 /// `Lookup` on the native `DesktopHost` dictionary, semantic emoji, Vision OCR, and Spotlight bridges.
@@ -83,6 +86,26 @@ pub layer Lookup.Live: Lookup needs { switchblade_host.DesktopHost } {
             host_bytes_to_str(buf, n, false)
         }
     }
+
+    fn photos_search(host: HostHandle, seq: u64, query: str, may_prompt: bool) -> bool {
+        if host.raw == 0 { return false }
+        let b = std.bytes.of_str(query)
+        let ask: u64 = if may_prompt { 1 } else { 0 }
+        switchblade_host.DesktopHost.photos_search(host.raw, seq, b.view_of(), ask) != 0
+    }
+
+    fn photos_read(host: HostHandle) -> str {
+        if host.raw == 0 { return "" }
+        provide { Arena } {
+            let buf: [u8] = std.slice.new<u8>(32768, 0)
+            let n = switchblade_host.DesktopHost.photos_read(host.raw, mut buf)
+            host_bytes_to_str(buf, n, false)
+        }
+    }
+
+    fn photos_action(host: HostHandle, token: u64, op: u64) -> bool {
+        host.raw != 0 && switchblade_host.DesktopHost.photos_action(host.raw, token, op) != 0
+    }
 }
 
 /// Demo `Lookup` layer returning empty results without starting dictionary, OCR, or Spotlight work.
@@ -99,4 +122,7 @@ pub layer Lookup.Demo: Lookup {
     fn screen_ocr_read(host: HostHandle) -> str { let _ = host; "" }
     fn screenshots_search(host: HostHandle, seq: u64, query: str) -> bool { let _ = host; let _ = seq; let _ = query; false }
     fn screenshots_read(host: HostHandle) -> str { let _ = host; "" }
+    fn photos_search(host: HostHandle, seq: u64, query: str, may_prompt: bool) -> bool { let _ = host; let _ = seq; let _ = query; let _ = may_prompt; false }
+    fn photos_read(host: HostHandle) -> str { let _ = host; "" }
+    fn photos_action(host: HostHandle, token: u64, op: u64) -> bool { let _ = host; let _ = token; let _ = op; false }
 }

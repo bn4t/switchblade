@@ -47,7 +47,7 @@ priv fn ctl_mode_name(m: ViewMode) -> str {
     match m {
         ViewMode.Root => "root", ViewMode.Clipboard => "clipboard", ViewMode.Emoji => "emoji",
         ViewMode.Uninstall => "uninstall",
-        ViewMode.Gif => "gif",
+        ViewMode.Gif => "gif", ViewMode.Photos => "photos",
         ViewMode.Speedtest => "speedtest",
         ViewMode.Camera => "camera", ViewMode.Processes => "processes", ViewMode.Weather => "weather",
         ViewMode.Dictionary => "dictionary", ViewMode.Timers => "timers", ViewMode.Tabs => "tabs", ViewMode.Storage => "storage", ViewMode.Windows => "windows", ViewMode.MenuItems => "menu_items",
@@ -64,7 +64,7 @@ priv fn ctl_mode_name(m: ViewMode) -> str {
 pub fn ViewMode.parse(raw: str) -> Option<ViewMode> {
     match std.text.lower(std.text.trim(raw)) {
         "root" | "main" | "home" => .Some(ViewMode.Root), "clipboard" | "clip" => .Some(ViewMode.Clipboard),
-        "gif" | "gifs" => .Some(ViewMode.Gif),
+        "gif" | "gifs" => .Some(ViewMode.Gif), "photos" | "photo" => .Some(ViewMode.Photos),
         "speedtest" => .Some(ViewMode.Speedtest),
         "emoji" => .Some(ViewMode.Emoji), "camera" | "cam" | "mirror" => .Some(ViewMode.Camera),
         "processes" | "proc" | "procs" | "kill" => .Some(ViewMode.Processes), "weather" => .Some(ViewMode.Weather),
@@ -156,7 +156,7 @@ priv fn ctl_row_kind_name(k: DisplayRowKind) -> str {
         DisplayRowKind.Timer => "timer", DisplayRowKind.BrowserTab => "tab",
         DisplayRowKind.Color => "color", DisplayRowKind.Process => "process",
         DisplayRowKind.Emoji => "emoji", DisplayRowKind.Clipboard => "clipboard",
-        DisplayRowKind.Transform => "transform", DisplayRowKind.OpenCodeSession => "opencode_session", DisplayRowKind.Contact => "contact",
+        DisplayRowKind.Transform => "transform", DisplayRowKind.OpenCodeSession => "opencode_session", DisplayRowKind.Contact => "contact", DisplayRowKind.Photo => "photo",
         DisplayRowKind.CalendarCreate => "calendar_create",
         DisplayRowKind.PluginInline => "plugin_inline",
     }
@@ -416,8 +416,8 @@ priv fn ctl_dispatch_live(
         ControlOp.Screenshot => {
             let path = json_trimmed(req, "path")
             if path.len() == 0 { return ctl_err_json("path is required") }
-            let private_mode = st.mode is ViewMode.Clipboard || st.mode is ViewMode.Contacts || st.mode is ViewMode.Translate || st.mode is ViewMode.Snippets || st.mode is ViewMode.Chat || st.mode is ViewMode.Schedule || st.mode is ViewMode.Storage
-            if st.redacts_private() && (private_mode || root_has_contact(st) || root_has_clipboard(st) || root_has_snippet(st) || root_has_secret(st) || st.overlay.paste_deck.open || template_form_open(st) || root_has_staged_create_event(st) || st.overlay.dev_inspect.open) {
+            let private_mode = st.mode is ViewMode.Clipboard || st.mode is ViewMode.Contacts || st.mode is ViewMode.Photos || st.mode is ViewMode.Translate || st.mode is ViewMode.Snippets || st.mode is ViewMode.Chat || st.mode is ViewMode.Schedule || st.mode is ViewMode.Storage
+            if st.redacts_private() && (private_mode || root_has_contact(st) || root_has_photo(st) || root_has_clipboard(st) || root_has_snippet(st) || root_has_secret(st) || st.overlay.paste_deck.open || template_form_open(st) || root_has_staged_create_event(st) || st.overlay.dev_inspect.open) {
                 return ctl_err_json("privacy_gate: pass --allow-private or use --demo")
             }
             let masked_root_clip = st.redacts_private() && (st.mode is ViewMode.Root || st.mode is ViewMode.Widgets)

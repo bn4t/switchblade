@@ -23,7 +23,7 @@ priv fn ui_redacted_query(st: LauncherState, redact: bool) -> str {
     if !redact || st.query.len() == 0 { return st.query.clone() }
     if st.mode is ViewMode.Contacts || root_has_contact(st) {
         REDACTED_CONTACT
-    } else if st.mode is ViewMode.Clipboard || st.mode is ViewMode.Translate || st.mode is ViewMode.Snippets
+    } else if st.mode is ViewMode.Photos || root_has_photo(st) || st.mode is ViewMode.Clipboard || st.mode is ViewMode.Translate || st.mode is ViewMode.Snippets
         || st.mode is ViewMode.Chat || st.mode is ViewMode.Schedule || st.mode is ViewMode.Storage
         || (st.mode is ViewMode.Plugin && st.live.plugin.grants.sensitive)
         || root_has_clipboard(st) || root_has_snippet(st) || root_has_secret(st)
