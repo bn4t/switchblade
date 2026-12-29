@@ -114,7 +114,6 @@ priv fn OverrideStore.decode_flag(mut o: OverrideStore, tag: str, raw: str) -> b
         }
         "PS" => {
             o.photos_in_search = v
-            o.photos_in_search_set = true
             true
         }
         _ => false
@@ -214,7 +213,7 @@ pub fn OverrideStore.encode_tsv(o: OverrideStore) -> str {
     ov_put_flag(mut buf, "GM", o.labs_gif_mode, o.labs_gif_mode_set, false)
     ov_put_flag(mut buf, "W", o.onboarding_done, o.onboarding_done_set, false)
     ov_put_flag(mut buf, "CO", o.contacts_opened, o.contacts_opened_set, false)
-    ov_put_flag(mut buf, "PS", o.photos_in_search, o.photos_in_search_set, false)
+    ov_put_flag(mut buf, "PS", o.photos_in_search, false, true)
     ext_off_encode(mut buf, o.ext_off)
     fallbacks_encode(mut buf, o)
     bytes_into_str(buf)

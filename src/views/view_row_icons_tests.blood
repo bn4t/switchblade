@@ -282,3 +282,15 @@ test "Script rows render local image icons via ICON_THUMB with iconDark and fall
     assert vs_stale.icons.len() == 1 && vs_stale.icons[0].kind == ICON_SF_SYMBOL
     assert rit_payload(vs_stale, vs_stale.icons[0]) == "terminal.fill"
 }
+
+test "a plugin row's picture replaces its symbol tile, so nothing draws over it" {
+    let st = test_launcher(ViewMode.Root, true)
+    let slot = ui.Rect { x: SPINE_X - 2.0, y: LIST_TOP + 5.0, w: 26.0, h: 26.0 }
+    let plain = rit_row(DisplayRowKind.PluginInline, "music.note", "", "")
+    let vs = LauncherViewState.new()
+    view_emit_row_icon(mut vs, DisplayRow { image_url: "https://i.example.com/a.jpg", ..plain.clone() }, st, slot, false, rit_full(), LAYER_BASE)
+    assert vs.buffers.quads.len() == 0 && vs.icons.len() == 1 && vs.icons[0].kind == ICON_GIF_THUMB
+    let bare = LauncherViewState.new()
+    view_emit_row_icon(mut bare, plain, st, slot, false, rit_full(), LAYER_BASE)
+    assert bare.icons.len() == 1 && bare.icons[0].kind == ICON_SF_SYMBOL
+}

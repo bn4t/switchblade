@@ -10,6 +10,7 @@ priv fn app_photos_dispatch(mut st: LauncherState, host: HostHandle, query: str,
     st.live.photos.pending = ""
     st.live.photos.req_seq = st.live.photos.req_seq + 1
     st.live.photos.asked = query.clone()
+    if may_prompt { st.live.photos.offered = true }
     st.live.photos.in_flight = host_photos_search(host, st.live.photos.req_seq, query, may_prompt)
     if !st.live.photos.in_flight { st.live.photos.status = PhotosStatus.Unavailable }
 }
@@ -26,17 +27,11 @@ priv fn app_photos_schedule(mut st: LauncherState, query: str, delay_ns: u64, no
     }
 }
 
-/// Opening the view is the consent to show macOS's Photos and Automation prompts, and the first time
-/// it also turns on photo rows in Root.
+/// Opening the view may show macOS's Photos and Automation prompts.
 priv fn app_photos_on_enter(mut st: LauncherState, host: HostHandle) needs { Lookup } {
     if !st.platform.is_macos() {
         st.live.photos.status = PhotosStatus.Unsupported
         return ()
-    }
-    if !st.overrides.photos_in_search_set {
-        st.overrides.photos_in_search = true
-        st.overrides.photos_in_search_set = true
-        st.live.photos.flag_dirty = true
     }
     if st.is_live() { app_photos_dispatch(mut st, host, "", true) }
 }
@@ -45,6 +40,9 @@ priv fn app_photos_on_enter(mut st: LauncherState, host: HostHandle) needs { Loo
 priv fn app_photos_on_focus(mut st: LauncherState, host: HostHandle) needs { Lookup } {
     if st.mode is ViewMode.Photos && st.is_live() && !st.live.photos.in_flight && PhotosState.is_blocked(st.live.photos) && st.platform.is_macos() {
         app_photos_dispatch(mut st, host, std.text.trim(st.query).clone(), false)
+    } else if st.mode is ViewMode.Root && (st.live.photos.status is PhotosStatus.NeedsAccess | PhotosStatus.LibraryDenied) {
+        // The next search finds out. Without Automation it would start Photos for nothing, so that waits.
+        st.live.photos.status = PhotosStatus.Idle
     }
 }
 
@@ -63,7 +61,7 @@ priv fn app_photos_rebuild(mut st: LauncherState, now_ns: u64) needs { std.sys.C
     if st.is_live() { app_photos_schedule(mut st, q, PHOTOS_VIEW_DEBOUNCE_NS, now_ns) } else { app_photos_show_demo(mut st, q) }
 }
 
-/// Root's query changed: ask Photos when the user turned that on and the text could name something.
+/// Root's query changed: ask Photos when the text could name something.
 priv fn app_photos_prepare_root(mut st: LauncherState, now_ns: u64) needs { std.sys.Clock } {
     if !st.platform.is_macos() || !st.overrides.photos_in_search { return () }
     let q = std.text.trim(st.query).clone()
@@ -90,8 +88,13 @@ priv fn app_photos_tick(mut st: LauncherState, host: HostHandle, now_ns: u64) ne
         st.live.photos.due_ns = 0
         st.live.photos.pending = ""
     } else if now_ns >= st.live.photos.due_ns {
+        // One permission prompt at a time: Contacts asks first.
+        if !st.live.photos.offered && st.live.contacts.requested && st.live.contacts.status is ContactsStatus.Loading {
+            st.live.photos.due_ns = now_ns + PHOTOS_ROOT_DEBOUNCE_NS
+            return ()
+        }
         let q = st.live.photos.pending.clone()
-        app_photos_dispatch(mut st, host, q, false)
+        app_photos_dispatch(mut st, host, q, !st.live.photos.offered)
         st.dirty = true
     }
 }
@@ -106,10 +109,6 @@ priv fn app_photos_on_ready(mut st: LauncherState, host: HostHandle, outcome: i6
             app_set_toast(mut st, "Couldn’t open that in Photos", now_ns)
         }
         return ()
-    }
-    if st.live.photos.flag_dirty {
-        save_override_store(st.home, st.overrides)
-        st.live.photos.flag_dirty = false
     }
     let raw = host_photos_read(host)
     if raw.len() == 0 || !PhotosState.apply(mut st.live.photos, raw) { return () }
@@ -220,7 +219,6 @@ priv fn app_photos_action(mut st: LauncherState, host: HostHandle, kind: RowActi
         }
         RowActionKind.PhotosToggleRoot => {
             st.overrides.photos_in_search = !st.overrides.photos_in_search
-            st.overrides.photos_in_search_set = true
             if st.is_live() { save_override_store(st.home, st.overrides) }
             app_set_toast(mut st, if st.overrides.photos_in_search { "Photos show in main search" } else { "Photos hidden from main search" }, now_ns)
         }

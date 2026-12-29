@@ -403,7 +403,7 @@ priv fn materialize_host_media(
                 icons[w_ix] = ui.icon_run(rect, clip, off, len, rect.w, ui.ICON_SYMBOL | ov, 1, ic.rgba[0], ic.rgba[1], ic.rgba[2], a8)
                 w_ix = w_ix + 1
             } else if base == ICON_GIF_THUMB || base == ICON_PHOTO {
-                let (off, len) = uh_push_lit(mut text, if base == ICON_PHOTO { "photo.on.rectangle" } else { "play.rectangle.on.rectangle" })
+                let (off, len) = uh_push_lit(mut text, if base == ICON_PHOTO || rect.w < 40.0 { "photo.on.rectangle" } else { "play.rectangle.on.rectangle" })
                 let g = std.num.min(28.0, rect.h * 0.7)
                 let glyph = ui.Rect { x: rect.x + (rect.w - g) * 0.5, y: rect.y + (rect.h - g) * 0.5, w: g, h: g }
                 icons[w_ix] = ui.icon_run(glyph, clip, off, len, g * 0.785, ui.ICON_SYMBOL | ov, 0, ic.rgba[0], ic.rgba[1], ic.rgba[2], a8)

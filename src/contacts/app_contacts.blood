@@ -32,6 +32,7 @@ priv fn app_request_contacts(mut st: LauncherState, host: HostHandle, ask_perm: 
     if !(st.live.contacts.status is ContactsStatus.Ready) {
         st.live.contacts.status = ContactsStatus.Loading
     }
+    st.live.contacts.requested = true
     if !host_contacts_request(host, ask_perm) && !(st.live.contacts.status is ContactsStatus.Ready) {
         st.live.contacts.status = ContactsStatus.Error
     }
@@ -47,6 +48,13 @@ priv fn app_contacts_on_enter(mut st: LauncherState, host: HostHandle) needs { C
     }
     let now_s = now_epoch_s()
     if st.platform.is_macos() || st.live.contacts.opened_dirty || !(st.live.contacts.status is ContactsStatus.Ready) || now_s >= st.live.contacts.fetched_s + 120 {
+        app_request_contacts(mut st, host, true)
+    }
+}
+
+/// A Root search on macOS loads contacts by itself; the first one may show macOS's permission prompt.
+priv fn app_contacts_prepare_root(mut st: LauncherState, host: HostHandle) needs { Contacts, std.sys.Clock } {
+    if st.platform.is_macos() && st.is_live() && st.visible && !st.live.contacts.requested && std.text.trim(st.query).len() >= 2 {
         app_request_contacts(mut st, host, true)
     }
 }

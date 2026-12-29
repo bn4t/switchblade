@@ -51,8 +51,8 @@ test "each refusal says what is missing, and missing permission stops Root from 
 }
 
 test "only Root text that could name something reaches Photos" {
-    for ok in ["ben", "Zürich", "golden retriever", "beach 2019"] { assert photos_root_query_ok(ok) }
-    for no in ["", "be", "12+30", "2024", "/usr/bin", "https://x.y", "a@b.c", "x=1", "~/doc"] { assert !photos_root_query_ok(no) }
+    for ok in ["ben", "Zürich", "golden retriever", "beach 2019", "be", "2024"] { assert photos_root_query_ok(ok) }
+    for no in ["", "b", "12+30", "128", "/usr/bin", "https://x.y", "a@b.c", "x=1", "~/doc"] { assert !photos_root_query_ok(no) }
 }
 
 test "photo rows sit between the launcher's results and the web-search row" {
@@ -70,6 +70,10 @@ test "photo rows sit between the launcher's results and the web-search row" {
     photos_merge_root_rows(mut off, p, false, "ada", 0)
     photos_merge_root_rows(mut off, p, true, "adam", 0)
     assert off.len() == 2
+    // A long list still shows them without scrolling.
+    let long: Vec<DisplayRow> = [app.clone(), app.clone(), app.clone(), app.clone(), app.clone(), app.clone(), web.clone()]
+    photos_merge_root_rows(mut long, p, true, "ada", 0)
+    assert long.len() == 11 && long[4].uri_key == PHOTOS_ALL_URI && long[8].uri_key == "app:ada"
 }
 
 test "Root waits for a pause, asks once, and shows the answer" {
@@ -81,6 +85,7 @@ test "Root waits for a pause, asks once, and shows the answer" {
                 st.platform = Platform.MacOS
                 st.visible = true
                 st.query = "ada"
+                st.overrides.photos_in_search = false
                 app_photos_prepare_root(mut st, 1000)
                 assert st.live.photos.due_ns == 0
                 st.overrides.photos_in_search = true
@@ -109,19 +114,20 @@ test "Root waits for a pause, asks once, and shows the answer" {
     }
 }
 
-test "opening the view turns on Root rows once, and the choice survives a restart" {
+test "Root rows are on by default, and turning them off survives a restart" {
     provide { std.sys.Host } {
         provide { AppTest } {
             let host = HostHandle { raw: 0 }
             let vs = LauncherViewState.new()
             let st = test_launcher(ViewMode.Root, true)
             st.platform = Platform.MacOS
+            assert OverrideStore.decode_tsv(OverrideStore.encode_tsv(st.overrides)).photos_in_search
             app_enter_mode(mut st, mut vs, host, ViewMode.Photos)
             assert st.mode is ViewMode.Photos && st.live.photos.items.len() == 12 && st.overrides.photos_in_search
             app_photos_action(mut st, host, RowActionKind.PhotosToggleRoot, 1)
             assert !st.overrides.photos_in_search
             let saved = OverrideStore.decode_tsv(OverrideStore.encode_tsv(st.overrides))
-            assert !saved.photos_in_search && saved.photos_in_search_set
+            assert !saved.photos_in_search
             app_enter_mode(mut st, mut vs, host, ViewMode.Photos)
             assert !st.overrides.photos_in_search
             app_photos_show_all(mut st, mut vs, host, "ada")

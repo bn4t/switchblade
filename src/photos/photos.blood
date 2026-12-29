@@ -4,10 +4,12 @@
 namespace switchblade
 
 /// A Root query must reach this many bytes before Photos is asked.
-priv const PHOTOS_ROOT_MIN: u64 = 3
+priv const PHOTOS_ROOT_MIN: u64 = 2
 priv const PHOTOS_ROOT_MAX: u64 = 60
 /// Photo rows in Root, after the row that opens every match.
 priv const PHOTOS_ROOT_ROWS: u64 = 3
+/// The launcher's own results kept above the photo rows, so photos show without scrolling.
+priv const PHOTOS_ROOT_AFTER: u64 = 4
 priv const PHOTOS_ALL_URI: str = "photos:all"
 priv const PHOTO_URI_PREFIX: str = "photo:"
 
@@ -45,8 +47,8 @@ pub struct PhotosState {
     pub asked: str = ""
     pub due_ns: u64 = 0
     pub pending: str = ""
-    /// Root search was switched on and `overrides.tsv` still has to be saved.
-    pub flag_dirty: bool = false
+    /// macOS's permission prompts were offered since launch; Root offers them once.
+    pub offered: bool = false
 }
 
 pub fn PhotosState.answers(p: PhotosState, query: str) -> bool {
@@ -120,17 +122,17 @@ priv fn photos_count_label(total: u64) -> str {
     if total == 1 { "1 match in Apple Photos" } else { "$total matches in Apple Photos" }
 }
 
-/// Whether a Root query could name a person, place or thing, rather than a path, link, address or sum.
+/// Whether a Root query could name a person, place, thing or year, rather than a path, link, address or sum.
 @budget(max_heap_allocs: 0)
 priv fn photos_root_query_ok(q: str) -> bool {
     if q.len() < PHOTOS_ROOT_MIN || q.len() > PHOTOS_ROOT_MAX { return false }
-    let letters = false
+    let named = q.len() == 4
     for i: u64 in 0..q.len() {
         let c = q.byte(i)
-        if c == '/' || c == '\\' || c == '@' || c == '=' || c == '~' || c == '{' || c == '<' || c == ':' { return false }
-        if c >= 0x80 || (std.text.is_ascii_alnum(c) && !(c >= '0' && c <= '9')) { letters = true }
+        if c == '/' || c == '\\' || c == '@' || c == '=' || c == '~' || c == '{' || c == '<' || c == ':' || c == '+' || c == '*' { return false }
+        if c >= 0x80 || (std.text.is_ascii_alnum(c) && !(c >= '0' && c <= '9')) { named = true }
     }
-    letters
+    named
 }
 
 /// The rows for `query`: one that opens every match, then the newest few.
@@ -164,12 +166,12 @@ priv fn photos_root_rows(p: PhotosState, query: str, tz_offset_s: i64) -> Vec<Di
     out
 }
 
-/// Put photo rows after the launcher's own results and before the web-search and Ask AI rows.
+/// Put photo rows after the launcher's best results and before the web-search and Ask AI rows.
 priv fn photos_merge_root_rows(mut rows: Vec<DisplayRow>, p: PhotosState, enabled: bool, query: str, tz_offset_s: i64) {
     if !enabled { return () }
     let add = photos_root_rows(p, query, tz_offset_s)
     if add.len() == 0 { return () }
-    let at = for i: u64 in 0..rows.len() { if plugin_row_is_fallback(rows[i]) { break i } } else { rows.len() }
+    let at = for i: u64 in 0..rows.len() { if i == PHOTOS_ROOT_AFTER || plugin_row_is_fallback(rows[i]) { break i } } else { rows.len() }
     let out: Vec<DisplayRow> = Vec.with_capacity(rows.len() + add.len())
     for i: u64 in 0..at { out.push(rows[i].clone()) }
     out.append_move(move add)

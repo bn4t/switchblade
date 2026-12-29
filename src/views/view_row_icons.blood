@@ -211,9 +211,10 @@ priv fn view_emit_row_icon(mut vs: LauncherViewState, row: DisplayRow, st: Launc
         }
     } else if row.kind is DisplayRowKind.Extension {
         view_emit_ext_icon(mut vs, rect, clip, row.copy_text, row.sf_symbol, row.ext_tint, selected: is_sel, layer: layer)
+    } else if row.kind is DisplayRowKind.PluginInline && row.image_url.len() > 0 {
+        view_emit_plugin_image(mut vs, rect, clip, row.image_url, ov)
     } else if row.kind is DisplayRowKind.PluginInline {
         view_emit_ext_icon(mut vs, rect, clip, "", row.sf_symbol, row.ext_tint, selected: is_sel, layer: layer)
-        view_emit_plugin_image(mut vs, rect, clip, row.image_url, ov)
     } else if (row.kind is DisplayRowKind.Command && row.uri_key == cmd_slug(SystemAction.OpenSettings)) || (row.kind is DisplayRowKind.Pane && (row.setting_row is .Some)) {
         let path = active_app_icon_thumb(st.panel.app_icon_paths, st.overrides.app_icon, st.overrides.app_icon_blood)
         if path.len() > 0 {

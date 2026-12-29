@@ -388,6 +388,14 @@ static uint64_t tabs_queue_action(uint64_t host, const uint8_t *bundle, uint64_t
     return 1;
 }
 
+/// Run a script against a running browser, asking for Automation access if macOS never has. True when
+/// it returned "ok". Call off the main thread.
+bool gui2_tabs_run_ok(NSString *bundle, NSString *script) {
+    G2AeDecision dec = g2_ae_decide(g2_ae_permission(bundle, false), true);
+    if (dec == G2AeSkip || (dec == G2AeAsk && tabs_ask_permission(bundle) != noErr)) return false;
+    return [tabs_run_script(script, TABS_SCRIPT_TIMEOUT_MS, -1) isEqualToString:@"ok"];
+}
+
 uint64_t switchblade_mac_tab_focus(uint64_t host, const uint8_t *bundle, uint64_t bundle_len, uint64_t win_idx, uint64_t tab_idx) {
     return tabs_queue_action(host, bundle, bundle_len, win_idx, tab_idx, false);
 }

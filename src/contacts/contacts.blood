@@ -69,6 +69,8 @@ pub struct ContactsState {
     pub fetched_s: i64 = 0
     /// Set only while the first Contacts-mode open needs its CO override flag persisted once.
     pub opened_dirty: bool = false
+    /// Access was asked for since launch; a Root search asks once.
+    pub requested: bool = false
 }
 
 pub fn ContactsState.new() -> ContactsState {
@@ -506,11 +508,11 @@ priv fn contacts_access_label(status: ContactsStatus, platform: Platform) -> str
     }
 }
 
-/// Contacts inject into Root search only after Contacts mode opened once, on a supported platform,
-/// with 2+ typed characters.
+/// Contacts show in Root search with 2+ typed characters: always on macOS, and on Windows once the
+/// Contacts mode was opened.
 @budget(max_heap_allocs: 0)
 priv fn contacts_root_eligible(opened_once: bool, status: ContactsStatus, query_trimmed_len: u64, platform: Platform) -> bool {
-    contacts_platform_supported(platform) && opened_once && (status is ContactsStatus.Ready) && query_trimmed_len >= 2
+    contacts_platform_supported(platform) && (opened_once || platform.is_macos()) && (status is ContactsStatus.Ready) && query_trimmed_len >= 2
 }
 
 /// A row from a previous enumeration must not resolve to a new occupant of the same index.

@@ -147,9 +147,9 @@ priv fn plugin_image_url(icon: str, grants: plugin.Grants) -> str {
     if icon.starts_with("https://") && plugin.url_host_allowed(icon, grants.http) { icon.clone() } else { "" }
 }
 
-/// Lay the picture over the icon tile, which shows until it loads and stays if it can't.
+/// A plugin's picture in place of its icon tile, which would draw over it. A symbol shows until it loads.
 priv fn view_emit_plugin_image(mut vs: LauncherViewState, rect: ui.Rect, clip: ui.Rect, url: str, ov: u8) {
-    if url.len() > 0 { view_emit_icon(mut vs, row_icon_tile_rect(rect), clip, url, ICON_THUMB | ov, 0, RADIUS_ICON, IconTint.Native) }
+    view_emit_icon(mut vs, row_icon_tile_rect(rect), clip, url, ICON_GIF_THUMB | ov, 0, RADIUS_ICON, IconTint.Role { ink: Ink.Quiet, state: State.Rest })
 }
 
 priv fn plugin_pick_tint(raw: str, fallback: ExtTint) -> ExtTint {
@@ -173,8 +173,9 @@ priv fn plugin_emit_list_row(
 ) {
     let sym = plugin_pick_symbol(it.icon, ps.symbol)
     let tint = plugin_pick_tint(it.tint, ps.tint)
-    view_emit_ext_icon(mut vs, row_icon_rect(ry), clip, "", sym, tint, ExtIconOptions { selected: is_sel })
-    view_emit_plugin_image(mut vs, row_icon_rect(ry), clip, plugin_image_url(it.icon, ps.grants), 0)
+    let image = plugin_image_url(it.icon, ps.grants)
+    if image.len() > 0 { view_emit_plugin_image(mut vs, row_icon_rect(ry), clip, image, 0) }
+    else { view_emit_ext_icon(mut vs, row_icon_rect(ry), clip, "", sym, tint, ExtIconOptions { selected: is_sel }) }
     let acc_w: f32 = if it.accessory.len() > 0 {
         std.num.clamp(it.accessory.len().to_f32() * 7.2 + 8.0, 24.0, 120.0)
     } else {

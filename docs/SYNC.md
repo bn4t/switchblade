@@ -82,8 +82,8 @@ settings to follow you, but read the diff before you commit, and know which rows
 | `V`, `CS`, `LP`, `R`, `M`, `E` | Clipboard enabled, clipboard in Root search, link previews, retention, max items, Return action | Yes |
 | `F`, `L`, `T`, `G`, `GM` | Labs toggles (including GIF mode) | Yes |
 | `W` | Onboarding completed | Machine-specific (a fresh Mac should see the tour) |
-| `CO` | Contacts view opened once (no contact data is stored) | Machine-specific |
-| `PS` | Apple Photos matches in Root search (no photo data is stored) | Machine-specific |
+| `CO` | Contacts view opened once; Windows needs it for Root matches (no contact data is stored) | Machine-specific |
+| `PS` | Apple Photos matches in Root search turned off (no photo data is stored) | Machine-specific |
 | `P` | Pinned items (`app:`, `cmd:`, `file:`, …) | Partly — paths differ per machine |
 | `A` | Aliases (1..16 lowercase bytes) | Partly — `app:` and `file:` keys hold paths |
 | `X` | Hidden apps and excluded paths | Partly |

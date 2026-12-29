@@ -104,6 +104,8 @@ static void test_web_app_match(void) {
     NSMutableDictionary *bad = [info mutableCopy];
     bad[@"CrAppModeShortcutID"] = @"--load-extension=/tmp/x";
     SEC_CHECK(web_app_id_for(bad, [NSURL URLWithString:@"https://music.example.com/"]) == nil);
+    SEC_CHECK([web_app_reuse_script([NSURL URLWithString:@"https://music.example.com/watch?v=a"]) containsString:@"set URL of tab 1 of w to \"https://music.example.com/watch?v=a\"\n"]);
+    SEC_CHECK(![web_app_reuse_script([NSURL URLWithString:@"https://music.example.com/%22%0Aquit"]) containsString:@"\nquit"]);
     SEC_CHECK(web_app_id_for(nil, [NSURL URLWithString:@"https://music.example.com/"]) == nil);
 }
 

@@ -144,8 +144,9 @@ test "Windows contact actions keep mailto and file opening but never offer Messa
     assert snip_has(view, RowActionKind.ContactRefresh) && snip_has(view, RowActionKind.ContactOpenInContacts)
 }
 
-test "the opened-once + 2-char Root gate and contact injection keep emails/phones out of copy_text" {
-    assert !contacts_root_eligible(false, ContactsStatus.Ready, 3, Platform.MacOS)
+test "the 2-char Root gate (plus opened-once on Windows) and contact injection keep emails/phones out of copy_text" {
+    assert contacts_root_eligible(false, ContactsStatus.Ready, 3, Platform.MacOS)
+    assert !contacts_root_eligible(false, ContactsStatus.Ready, 3, Platform.Windows)
     assert !contacts_root_eligible(true, ContactsStatus.Ready, 0, Platform.MacOS)
     assert !contacts_root_eligible(true, ContactsStatus.Ready, 1, Platform.MacOS)
     assert contacts_root_eligible(true, ContactsStatus.Ready, 2, Platform.MacOS)
@@ -163,8 +164,10 @@ test "the opened-once + 2-char Root gate and contact injection keep emails/phone
     inject_root_contact_hits(mut rows_win, cs, true, Platform.Windows, "ada", 12)
     assert rows_win.len() >= 1 && rows_win[0].kind is DisplayRowKind.Contact
     let rows2: Vec<DisplayRow> = []
-    inject_root_contact_hits(mut rows2, cs, false, Platform.MacOS, "ada", 12)
+    inject_root_contact_hits(mut rows2, cs, false, Platform.Windows, "ada", 12)
     assert rows2.len() == 0
+    inject_root_contact_hits(mut rows2, cs, false, Platform.MacOS, "ada", 12)
+    assert rows2.len() >= 1 && rows2[0].kind is DisplayRowKind.Contact
     let rows3: Vec<DisplayRow> = []
     inject_root_contact_hits(mut rows3, cs, true, Platform.Linux, "ada", 12)
     assert rows3.len() == 0

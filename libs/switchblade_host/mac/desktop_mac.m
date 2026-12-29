@@ -287,22 +287,8 @@ uint64_t switchblade_mac_on_set_visible(uint64_t host, uint64_t visible) {
         } else {
             d->focus_check_gen++;
             switchblade_summon_keys_on_visible(false);
-            uint64_t gen = ++d->summon_gen;
-            if (win) {
-                if (!win.isVisible) {
-                    desktop_cancel_summon_motion(win, true);
-                } else {
-                    desktop_cancel_summon_motion(win, false);
-                    uint64_t host_id = d->host;
-                    dispatch_async(dispatch_get_main_queue(), ^{
-                        @autoreleasepool {
-                            SwitchbladeDesktop *cur = desktop_for(host_id);
-                            if (!cur || cur->headless || atomic_load(&cur->visible) || cur->summon_gen != gen) return;
-                            desktop_cancel_summon_motion(desktop_window(cur), true);
-                        }
-                    });
-                }
-            }
+            if (was_vis) desktop_begin_dismiss(d, win);
+            else desktop_end_dismiss(d);
             switchblade_snippets_on_panel_visible(false);
             if (d->camera_ctrl && atomic_exchange(&d->camera_active, false)) {
                 gui2_camera_stop(d->camera_ctrl);
@@ -351,6 +337,7 @@ uint64_t switchblade_mac_set_panel_height(uint64_t host, uint64_t h_pt, uint64_t
         if (next_h == d->h_pt && fabs(f.size.height - phys_h) < 0.5 && fabs(f.size.width - phys_w) < 0.5) {
             return 1uLL;
         }
+        desktop_end_dismiss(d);
         d->h_pt = next_h;
         blood_ui_set_logical_size(host, d->w_pt, next_h);
         CGFloat top_y = f.origin.y + f.size.height;

@@ -674,6 +674,9 @@ uint64_t switchblade_mac_request_permission(uint64_t host, uint64_t kind) {
 
 
 static NSString * const kSwitchbladeSummonLiftKey = @"switchblade.summon.lift";
+/// The panel grows from (and shrinks to) just under full size, a few points low.
+static const CGFloat kSummonScale = 0.965, kSummonDrop = 6.0;
+static const NSTimeInterval kSummonFade = 0.12, kDismissFade = 0.11;
 
 void desktop_cancel_summon_motion(NSWindow *win, bool reset_alpha) {
     if (!win) return;
@@ -689,31 +692,45 @@ void desktop_cancel_summon_motion(NSWindow *win, bool reset_alpha) {
             win.animator.alphaValue = 1.0;
         } completionHandler:nil];
         win.alphaValue = 1.0;
+        win.ignoresMouseEvents = NO;
     }
+}
+
+/// The layer's pose away from rest, scaled about its centre wherever AppKit put the anchor.
+static NSValue *summon_pose(CALayer *layer) {
+    CGFloat dx = layer.bounds.size.width * (0.5 - layer.anchorPoint.x);
+    CGFloat dy = layer.bounds.size.height * (0.5 - layer.anchorPoint.y);
+    CATransform3D t = CATransform3DMakeTranslation(dx, dy - kSummonDrop, 0.0);
+    t = CATransform3DScale(t, kSummonScale, kSummonScale, 1.0);
+    return [NSValue valueWithCATransform3D:CATransform3DTranslate(t, -dx, -dy, 0.0)];
+}
+
+static void summon_fade(NSWindow *win, CGFloat alpha, NSTimeInterval secs, CAMediaTimingFunctionName curve, void (^done)(void)) {
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext * _Nonnull ctx) {
+        ctx.duration = secs;
+        ctx.timingFunction = [CAMediaTimingFunction functionWithName:curve];
+        ctx.allowsImplicitAnimation = YES;
+        win.animator.alphaValue = alpha;
+    } completionHandler:done];
 }
 
 void desktop_begin_summon_lift(SwitchbladeDesktop *d, NSWindow *win) {
     if (!d || d->headless || !win) return;
     uint64_t gen = ++d->summon_gen;
-    if ([[NSWorkspace sharedWorkspace] accessibilityDisplayShouldReduceMotion]) {
-        desktop_cancel_summon_motion(win, true);
-        return;
-    }
     desktop_cancel_summon_motion(win, true);
-    win.alphaValue = 0.85;
-    if (win.contentView) {
-        win.contentView.wantsLayer = YES;
-        CALayer *layer = win.contentView.layer;
-        if (layer) {
-            layer.transform = CATransform3DIdentity;
-            CABasicAnimation *lift = [CABasicAnimation animationWithKeyPath:@"transform.translation.y"];
-            lift.fromValue = @(-2.5);
-            lift.toValue = @(0.0);
-            lift.duration = 0.055;
-            lift.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-            lift.removedOnCompletion = YES;
-            [layer addAnimation:lift forKey:kSwitchbladeSummonLiftKey];
-        }
+    if ([[NSWorkspace sharedWorkspace] accessibilityDisplayShouldReduceMotion]) return;
+    win.alphaValue = 0.0;
+    win.contentView.wantsLayer = YES;
+    CALayer *layer = win.contentView.layer;
+    if (layer) {
+        // Just short of critical damping: it lands softly, without a visible bounce.
+        CASpringAnimation *lift = [CASpringAnimation animationWithKeyPath:@"transform"];
+        lift.stiffness = 600.0;
+        lift.damping = 45.0;
+        lift.fromValue = summon_pose(layer);
+        lift.toValue = [NSValue valueWithCATransform3D:CATransform3DIdentity];
+        lift.duration = lift.settlingDuration;
+        [layer addAnimation:lift forKey:kSwitchbladeSummonLiftKey];
     }
     uint64_t host_id = d->host;
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -721,20 +738,54 @@ void desktop_begin_summon_lift(SwitchbladeDesktop *d, NSWindow *win) {
         if (!cur || cur->headless || !atomic_load(&cur->visible) || cur->summon_gen != gen) return;
         NSWindow *w = desktop_window(cur);
         if (!w) return;
-        if ([[NSWorkspace sharedWorkspace] accessibilityDisplayShouldReduceMotion]) {
-            desktop_cancel_summon_motion(w, true);
-            return;
-        }
-        [NSAnimationContext runAnimationGroup:^(NSAnimationContext * _Nonnull ctx) {
-            ctx.duration = 0.055;
-            ctx.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-            ctx.allowsImplicitAnimation = YES;
-            w.animator.alphaValue = 1.0;
-        } completionHandler:^{
+        summon_fade(w, 1.0, kSummonFade, kCAMediaTimingFunctionEaseOut, ^{
             SwitchbladeDesktop *done = desktop_for(host_id);
             if (!done || done->headless || !atomic_load(&done->visible) || done->summon_gen != gen) return;
             NSWindow *dw = desktop_window(done);
             if (dw) dw.alphaValue = 1.0;
-        }];
+        });
     });
+}
+
+/// Take a leaving panel off screen and put it back at rest for the next summon.
+void desktop_end_dismiss(SwitchbladeDesktop *d) {
+    NSWindow *win = desktop_window(d);
+    if (!win || atomic_load(&d->visible)) return;
+    d->summon_gen++;
+    if (win.isVisible) [win orderOut:nil];
+    desktop_cancel_summon_motion(win, true);
+}
+
+/// Play the panel out. On an ordinary hide AppKit has already ordered it out and given the keyboard
+/// back, so this shows its last frame again, never key and with clicks passing through. A panel that
+/// is still up here is about to paste into another app and leaves at once.
+void desktop_begin_dismiss(SwitchbladeDesktop *d, NSWindow *win) {
+    uint64_t gen = ++d->summon_gen;
+    if (!win) return;
+    uint64_t host_id = d->host;
+    void (^finish)(void) = ^{
+        SwitchbladeDesktop *cur = desktop_for(host_id);
+        if (cur && !cur->headless && cur->summon_gen == gen) desktop_end_dismiss(cur);
+    };
+    if (win.isVisible) {
+        desktop_cancel_summon_motion(win, false);
+        dispatch_async(dispatch_get_main_queue(), finish);
+        return;
+    }
+    desktop_cancel_summon_motion(win, true);
+    // Ordering front while this app is active or hiding could bring it back over the user's app.
+    if (NSApp.isActive || NSApp.isHidden || [[NSWorkspace sharedWorkspace] accessibilityDisplayShouldReduceMotion]) return;
+    win.ignoresMouseEvents = YES;
+    [win orderFrontRegardless];
+    CALayer *layer = win.contentView.layer;
+    if (layer) {
+        CABasicAnimation *drop = [CABasicAnimation animationWithKeyPath:@"transform"];
+        drop.toValue = summon_pose(layer);
+        drop.duration = kDismissFade;
+        drop.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseIn];
+        drop.fillMode = kCAFillModeForwards;
+        drop.removedOnCompletion = NO;
+        [layer addAnimation:drop forKey:kSwitchbladeSummonLiftKey];
+    }
+    summon_fade(win, 0.0, kDismissFade, kCAMediaTimingFunctionEaseIn, finish);
 }
