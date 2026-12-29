@@ -1,10 +1,9 @@
 // Apple Photos search (libs/switchblade_host/mac/photos_mac.m).
 //
-// PhotoKit can't search by person, pet, place or scene, so the query goes to Photos itself as its
-// scripting command `search for`: the same search as the field in the app. Photos answers with item
-// ids; PhotoKit then supplies dates, sizes and pixels. The query is only ever an Apple Event
-// parameter, never script source. Blood sees opaque tokens, never a library identifier, and nothing
-// here is written to disk.
+// PhotoKit can't search by person, pet, place or scene, so queries are matched against the library's own
+// search index (photos_index.h). PhotoKit then supplies dates, sizes and pixels. Photos itself starts
+// only to show a picture the user picked. Blood sees opaque tokens, never a library identifier, and
+// nothing here is written to disk.
 #if !__has_feature(objc_arc)
 #error "libs/switchblade_host/mac requires -fobjc-arc"
 #endif
@@ -15,6 +14,7 @@
 #include <stdatomic.h>
 #include "switchblade_internal.h"
 #include "switchblade_mac_util.h"
+#include "photos_index.h"
 
 #define PHOTOS_BUNDLE     @"com.apple.Photos"
 #define PHOTOS_QUERY_MAX  128u
@@ -22,8 +22,7 @@
 #define PHOTOS_COPY_MAX_PX 4096
 #define PHOTOS_REPLY_S    12.0
 
-enum { PhotosEventSuite = 'IPXS', PhotosEventSearch = 'srch', PhotosEventShow = 'spot',
-       PhotosParamTerm = 'pTrm', PhotosClassItem = 'IPmi' };
+enum { PhotosEventSuite = 'IPXS', PhotosEventShow = 'spot', PhotosClassItem = 'IPmi' };
 
 static char g_photos_buf[32768];
 static G2TsvSlot g_photos_slot = G2_TSV_SLOT_INIT(g_photos_buf, true);
@@ -160,34 +159,6 @@ static NSAppleEventDescriptor *photos_send(NSAppleEventDescriptor *ev) {
     return reply;
 }
 
-static NSString *photos_item_id(NSAppleEventDescriptor *item) {
-    NSAppleEventDescriptor *rec = [item coerceToDescriptorType:typeAERecord] ?: item;
-    NSString *identifier = [rec descriptorForKeyword:keyAEKeyData].stringValue;
-    return identifier.length && identifier.length < 256 ? identifier : nil;
-}
-
-// Every match's identifier, or nil when Photos didn't answer.
-static NSArray<NSString *> *photos_match_ids(NSString *query) {
-    NSAppleEventDescriptor *reply = photos_send(photos_event(PhotosEventSearch, PhotosParamTerm,
-        [NSAppleEventDescriptor descriptorWithString:query]));
-    if (!reply) return nil;
-    NSAppleEventDescriptor *found = [reply paramDescriptorForKeyword:keyDirectObject];
-    NSMutableArray<NSString *> *ids = [NSMutableArray array];
-    if (!found) return ids;
-    if (found.descriptorType != typeAEList) {
-        NSString *only = photos_item_id(found);
-        if (only) [ids addObject:only];
-        return ids;
-    }
-    for (NSInteger i = 1; i <= found.numberOfItems; i++) {
-        @autoreleasepool {
-            NSString *identifier = photos_item_id([found descriptorAtIndex:i]);
-            if (identifier) [ids addObject:identifier];
-        }
-    }
-    return ids;
-}
-
 static NSString *photos_error(uint64_t seq, NSString *why) {
     return [NSString stringWithFormat:@"ERR\t%llu\t%@\n", (unsigned long long)seq, why];
 }
@@ -226,17 +197,24 @@ static NSString *photos_recent(uint64_t seq) {
     return photos_payload(seq, assets, assets.count);
 }
 
+static NSURL *photos_index_file(void) {
+    // The library can be anywhere, and its name is localized. PhotoKit knows, but has no public getter.
+    PHPhotoLibrary *lib = PHPhotoLibrary.sharedPhotoLibrary;
+    NSString *key = @"photoLibraryURL";
+    NSURL *url = [lib respondsToSelector:NSSelectorFromString(key)] ? [lib valueForKey:key] : nil;
+    if (![url isKindOfClass:NSURL.class]) {
+        url = [NSURL fileURLWithPath:[NSHomeDirectory() stringByAppendingPathComponent:@"Pictures/Photos Library.photoslibrary"]];
+    }
+    return [url URLByAppendingPathComponent:@"database/search/leo.sqlite" isDirectory:NO];
+}
+
 static NSString *photos_run(uint64_t seq, NSString *query, bool may_prompt) {
     NSString *why = photos_library_gate(may_prompt);
     if (why) return photos_error(seq, why);
-    // Ask for both grants while the user is looking at the view, not at their first query.
-    if (!query.length && !may_prompt) return photos_recent(seq);
-    why = photos_automation_gate(may_prompt);
-    if (why) return photos_error(seq, why);
     if (!query.length) return photos_recent(seq);
+    NSArray<NSString *> *ids = photos_index_search(photos_index_file(), query, &why);
+    if (!ids) return photos_error(seq, why);
     if (atomic_load(&g_photos_req) != seq) return nil;
-    NSArray<NSString *> *ids = photos_match_ids(query);
-    if (!ids) return photos_error(seq, @"unavailable");
     if (!ids.count) return photos_payload(seq, @[], 0);
     NSArray<PHAsset *> *assets = photos_assets([PHAsset fetchAssetsWithLocalIdentifiers:ids options:nil]);
     return photos_payload(seq, assets, assets.count);
@@ -371,7 +349,7 @@ static NSAppleEventDescriptor *photos_item_specifier(NSString *identifier) {
 static bool photos_open(uint64_t token) {
     NSString *identifier = photos_identifier(token);
     NSURL *url = [NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:PHOTOS_BUNDLE];
-    if (!identifier || !url || photos_automation_gate(false)) return false;
+    if (!identifier || !url || photos_automation_gate(true)) return false;
     NSWorkspaceOpenConfiguration *cfg = [NSWorkspaceOpenConfiguration configuration];
     dispatch_semaphore_t up = dispatch_semaphore_create(0);
     [NSWorkspace.sharedWorkspace openApplicationAtURL:url configuration:cfg completionHandler:^(NSRunningApplication *app, NSError *error) {
@@ -388,8 +366,8 @@ uint64_t switchblade_mac_photos_action(uint64_t host, uint64_t token, uint64_t o
     if (op == SWITCHBLADE_PHOTOS_OP_LIBRARY_SETTINGS) {
         return desktop_open_pref_pane(@"x-apple.systempreferences:com.apple.preference.security?Privacy_Photos");
     }
-    if (op == SWITCHBLADE_PHOTOS_OP_AUTOMATION_SETTINGS) {
-        return desktop_open_pref_pane(@"x-apple.systempreferences:com.apple.preference.security?Privacy_Automation");
+    if (op == SWITCHBLADE_PHOTOS_OP_FILES_SETTINGS) {
+        return desktop_open_pref_pane(@"x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles");
     }
     if (!photos_identifier(token) || (op != SWITCHBLADE_PHOTOS_OP_OPEN && op != SWITCHBLADE_PHOTOS_OP_COPY)) return 0u;
     // Not the search queue: a slow iCloud download must not hold up the next search.

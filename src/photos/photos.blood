@@ -26,10 +26,11 @@ pub struct PhotoItem {
 pub enum PhotosStatus {
     Idle,
     Ready,
-    /// macOS hasn't asked about Photos or Automation yet.
+    /// macOS hasn't asked about the photo library yet.
     NeedsAccess,
     LibraryDenied,
-    AutomationDenied,
+    /// macOS lets the app see photos but not the library's search index.
+    IndexDenied,
     Unavailable,
     Unsupported,
 }
@@ -47,7 +48,7 @@ pub struct PhotosState {
     pub asked: str = ""
     pub due_ns: u64 = 0
     pub pending: str = ""
-    /// macOS's permission prompts were offered since launch; Root offers them once.
+    /// macOS's permission prompt was offered since launch; Root offers it once.
     pub offered: bool = false
 }
 
@@ -58,7 +59,7 @@ pub fn PhotosState.answers(p: PhotosState, query: str) -> bool {
 /// Permission is missing, so asking again from Root can only fail the same way.
 @budget(max_heap_allocs: 0)
 pub fn PhotosState.is_blocked(p: PhotosState) -> bool {
-    p.status is PhotosStatus.NeedsAccess | PhotosStatus.LibraryDenied | PhotosStatus.AutomationDenied | PhotosStatus.Unsupported
+    p.status is PhotosStatus.NeedsAccess | PhotosStatus.LibraryDenied | PhotosStatus.IndexDenied | PhotosStatus.Unsupported
 }
 
 pub fn PhotosState.item(p: PhotosState, i: u64) -> Option<PhotoItem> {
@@ -81,7 +82,7 @@ pub fn PhotosState.apply(mut p: PhotosState, raw: str) -> bool {
         p.status = match head[2] {
             "prompt" => PhotosStatus.NeedsAccess
             "denied" => PhotosStatus.LibraryDenied
-            "automation" => PhotosStatus.AutomationDenied
+            "files" => PhotosStatus.IndexDenied
             _ => PhotosStatus.Unavailable
         }
         return true

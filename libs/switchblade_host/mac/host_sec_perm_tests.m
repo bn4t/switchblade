@@ -110,7 +110,41 @@ static void test_web_app_match(void) {
 }
 
 // Photos: opaque tokens and closed gates, without asking for the library or messaging Photos.
+// A made-up index: the search never needs the real library here.
+static void test_photos_index(void) {
+    NSURL *file = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"sb index %d.sqlite", getpid()]]];
+    sqlite3 *db = NULL;
+    SEC_CHECK(sqlite3_open(file.fileSystemRepresentation, &db) == SQLITE_OK);
+    SEC_CHECK(sqlite3_exec(db,
+        "create table lexicon(pk integer primary key, lexeme_id integer, category integer, content text);"
+        "create table items(pk integer primary key, identifier text, type integer, lexeme_ids blob);"
+        "insert into lexicon(lexeme_id,category,content) values(1,3000,'Ada Example'),(2,2050,'Zürich'),(3,4000,'Bench'),"
+        "(4,4120,'ada'),(5,4120,'invoice'),(6,4000,'Golden Retriever'),(1,3000,'Addie'),(9,3000,'');"
+        "insert into items(identifier,type,lexeme_ids) values"
+        "('00000000-0000-0000-0000-00000000000A',1,x'0100000002000000'),('00000000-0000-0000-0000-00000000000B',1,x'0300000004000000'),"
+        "('00000000-0000-0000-0000-00000000000C',1,x'0500000006000000FFFFFFFF'),('00000000-0000-0000-0000-00000000000D',2,x'01000000'),"
+        "('short',1,x'01000000'),('00000000-0000-0000-0000-00000000000E',1,x'0100');", NULL, NULL, NULL) == SQLITE_OK);
+    sqlite3_close(db);
+    NSDictionary<NSString *, NSString *> *want = @{
+        @"ada": @"A", @"ADD": @"A", @"zur": @"A", @"ada zürich": @"A", @"be": @"B", @"example bench": @"", @"golden retr": @"C",
+        @"invo": @"C", @"inv": @"", @"nothing": @"", @"' or 1=1 --": @"", @"%": @"",
+    };
+    for (NSString *q in want) {
+        NSString *why = nil, *got = @"";
+        for (NSString *found in photos_index_search(file, q, &why)) got = [got stringByAppendingString:[found substringWithRange:NSMakeRange(35, 1)]];
+        SEC_CHECK([got isEqual:want[q]]);
+    }
+    NSString *why = nil;
+    [[NSData dataWithBytes:"not a database" length:14] writeToURL:file atomically:NO];
+    SEC_CHECK(photos_index_search(file, @"ada", &why) == nil && [why isEqual:@"unavailable"]);
+    chmod(file.fileSystemRepresentation, 0);
+    SEC_CHECK(photos_index_search(file, @"ada", &why) == nil && [why isEqual:@"files"]);
+    unlink(file.fileSystemRepresentation);
+    SEC_CHECK(photos_index_search(file, @"ada", &why) == nil && [why isEqual:@"unavailable"]);
+}
+
 static void test_photos_tokens(void) {
+    test_photos_index();
     uint64_t a = photos_token(@"AAAA/L0/001");
     uint64_t b = photos_token(@"BBBB/L0/001");
     SEC_CHECK(a != 0 && b != 0 && a != b);
@@ -120,12 +154,8 @@ static void test_photos_tokens(void) {
 
     NSAppleEventDescriptor *spec = photos_item_specifier(@"AAAA/L0/001");
     SEC_CHECK(spec.descriptorType == typeObjectSpecifier);
-    SEC_CHECK([photos_item_id(spec) isEqual:@"AAAA/L0/001"]);
-    // The query stays one text parameter, whatever it contains.
-    NSString *hostile = @"\" & (do shell script \"id\") & \"";
-    NSAppleEventDescriptor *ev = photos_event(PhotosEventSearch, PhotosParamTerm, [NSAppleEventDescriptor descriptorWithString:hostile]);
-    SEC_CHECK(ev.eventClass == PhotosEventSuite && ev.eventID == PhotosEventSearch);
-    SEC_CHECK([[ev paramDescriptorForKeyword:PhotosParamTerm].stringValue isEqual:hostile]);
+    NSAppleEventDescriptor *ev = photos_event(PhotosEventShow, keyDirectObject, spec);
+    SEC_CHECK(ev.eventClass == PhotosEventSuite && ev.eventID == PhotosEventShow);
 
     SEC_CHECK([photos_payload(7, @[], 0) isEqual:@"OK\t7\t0\n"]);
     SEC_CHECK([photos_error(7, @"denied") isEqual:@"ERR\t7\tdenied\n"]);

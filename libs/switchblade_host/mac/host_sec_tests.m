@@ -13,7 +13,7 @@
 //     -framework Cocoa -framework Security -framework IOKit -framework ImageIO \
 //     -framework UniformTypeIdentifiers -framework Quartz -framework AVFoundation \
 //     -framework CoreAudio -framework Contacts \
-//     -framework EventKit -framework Vision \
+//     -framework EventKit -framework Vision -framework Photos -lsqlite3 \
 //     libs/switchblade_host/mac/host_sec_tests.m -o /tmp/switchblade_host_sec_tests && \
 //   /tmp/switchblade_host_sec_tests
 #if !__has_feature(objc_arc)

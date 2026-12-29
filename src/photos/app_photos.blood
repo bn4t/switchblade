@@ -2,8 +2,8 @@
 /// the actions on a photo in the Photos view and in Root. Results stay in memory.
 namespace switchblade
 
-priv const PHOTOS_VIEW_DEBOUNCE_NS: u64 = 200_000_000
-priv const PHOTOS_ROOT_DEBOUNCE_NS: u64 = 300_000_000
+priv const PHOTOS_VIEW_DEBOUNCE_NS: u64 = 120_000_000
+priv const PHOTOS_ROOT_DEBOUNCE_NS: u64 = 120_000_000
 
 priv fn app_photos_dispatch(mut st: LauncherState, host: HostHandle, query: str, may_prompt: bool) needs { Lookup } {
     st.live.photos.due_ns = 0
@@ -27,7 +27,7 @@ priv fn app_photos_schedule(mut st: LauncherState, query: str, delay_ns: u64, no
     }
 }
 
-/// Opening the view may show macOS's Photos and Automation prompts.
+/// Opening the view may show macOS's Photos prompt.
 priv fn app_photos_on_enter(mut st: LauncherState, host: HostHandle) needs { Lookup } {
     if !st.platform.is_macos() {
         st.live.photos.status = PhotosStatus.Unsupported
@@ -40,8 +40,8 @@ priv fn app_photos_on_enter(mut st: LauncherState, host: HostHandle) needs { Loo
 priv fn app_photos_on_focus(mut st: LauncherState, host: HostHandle) needs { Lookup } {
     if st.mode is ViewMode.Photos && st.is_live() && !st.live.photos.in_flight && PhotosState.is_blocked(st.live.photos) && st.platform.is_macos() {
         app_photos_dispatch(mut st, host, std.text.trim(st.query).clone(), false)
-    } else if st.mode is ViewMode.Root && (st.live.photos.status is PhotosStatus.NeedsAccess | PhotosStatus.LibraryDenied) {
-        // The next search finds out. Without Automation it would start Photos for nothing, so that waits.
+    } else if st.mode is ViewMode.Root && !(st.live.photos.status is PhotosStatus.Unsupported) && PhotosState.is_blocked(st.live.photos) {
+        // The next search finds out.
         st.live.photos.status = PhotosStatus.Idle
     }
 }
@@ -145,7 +145,7 @@ priv fn build_photo_root_actions(row: DisplayRow) -> Vec<RowAction> {
 priv fn photos_access_label(status: PhotosStatus) -> str {
     match status {
         PhotosStatus.NeedsAccess => "Allow Access"
-        PhotosStatus.LibraryDenied | PhotosStatus.AutomationDenied => "Open System Settings"
+        PhotosStatus.LibraryDenied | PhotosStatus.IndexDenied => "Open System Settings"
         PhotosStatus.Unavailable => "Try Again"
         PhotosStatus.Idle | PhotosStatus.Ready | PhotosStatus.Unsupported => ""
     }
@@ -200,8 +200,8 @@ priv fn app_photos_access(mut st: LauncherState, host: HostHandle, now_ns: u64) 
     let q = std.text.trim(st.query).clone()
     match st.live.photos.status {
         PhotosStatus.NeedsAccess | PhotosStatus.Unavailable => app_photos_dispatch(mut st, host, q, true)
-        PhotosStatus.LibraryDenied | PhotosStatus.AutomationDenied => {
-            let op = if st.live.photos.status is PhotosStatus.LibraryDenied { switchblade_host.PHOTOS_OP_LIBRARY_SETTINGS } else { switchblade_host.PHOTOS_OP_AUTOMATION_SETTINGS }
+        PhotosStatus.LibraryDenied | PhotosStatus.IndexDenied => {
+            let op = if st.live.photos.status is PhotosStatus.LibraryDenied { switchblade_host.PHOTOS_OP_LIBRARY_SETTINGS } else { switchblade_host.PHOTOS_OP_FILES_SETTINGS }
             if !host_photos_action(host, 0, op) { app_set_toast(mut st, "Couldn’t open System Settings", now_ns) }
         }
         PhotosStatus.Idle | PhotosStatus.Ready | PhotosStatus.Unsupported => ()

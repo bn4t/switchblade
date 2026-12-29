@@ -317,7 +317,7 @@ test "switchblade_abi.h mirrors every Menu, Tick and thread kind the host names"
             AbiCode { name: "SWITCHBLADE_PHOTOS_OP_OPEN", code: switchblade_host.PHOTOS_OP_OPEN.to_i32() },
             AbiCode { name: "SWITCHBLADE_PHOTOS_OP_COPY", code: switchblade_host.PHOTOS_OP_COPY.to_i32() },
             AbiCode { name: "SWITCHBLADE_PHOTOS_OP_LIBRARY_SETTINGS", code: switchblade_host.PHOTOS_OP_LIBRARY_SETTINGS.to_i32() },
-            AbiCode { name: "SWITCHBLADE_PHOTOS_OP_AUTOMATION_SETTINGS", code: switchblade_host.PHOTOS_OP_AUTOMATION_SETTINGS.to_i32() },
+            AbiCode { name: "SWITCHBLADE_PHOTOS_OP_FILES_SETTINGS", code: switchblade_host.PHOTOS_OP_FILES_SETTINGS.to_i32() },
             AbiCode { name: "SWITCHBLADE_APP_OP_QUIT", code: switchblade_host.APP_OP_QUIT.to_i32() },
             AbiCode { name: "SWITCHBLADE_APP_OP_FORCE_QUIT", code: switchblade_host.APP_OP_FORCE_QUIT.to_i32() },
             AbiCode { name: "SWITCHBLADE_APP_OP_RESTART", code: switchblade_host.APP_OP_RESTART.to_i32() },

@@ -193,7 +193,7 @@ _Static_assert(offsetof(ConfettiUniforms, field_dv) == 76, "ConfettiUniforms.fie
 #define SWITCHBLADE_PHOTOS_OP_OPEN                1u
 #define SWITCHBLADE_PHOTOS_OP_COPY                2u
 #define SWITCHBLADE_PHOTOS_OP_LIBRARY_SETTINGS    3u
-#define SWITCHBLADE_PHOTOS_OP_AUTOMATION_SETTINGS 4u
+#define SWITCHBLADE_PHOTOS_OP_FILES_SETTINGS 4u
 
 // Application lifecycle operations for switchblade_mac_app_lifecycle.
 #define SWITCHBLADE_APP_OP_QUIT       1u

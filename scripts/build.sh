@@ -189,11 +189,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSCalendarsFullAccessUsageDescription</key><string>Switchblade displays and creates calendar events and opens meeting links locally.</string>
   <key>NSCalendarsUsageDescription</key><string>Switchblade displays and creates calendar events and opens meeting links locally.</string>
   <key>NSCameraUsageDescription</key><string>Switchblade previews your camera locally in Camera Mirror mode.</string>
-  <key>NSAppleEventsUsageDescription</key><string>Switchblade uses Automation to list or switch your open browser tabs, save the current page, search Apple Photos, and run system or media commands you trigger.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Switchblade uses Automation to list or switch your open browser tabs, save the current page, show a picture in Photos, and run system or media commands you trigger.</string>
   <key>NSBluetoothAlwaysUsageDescription</key><string>Switchblade lists your paired Bluetooth devices and connects or disconnects them locally.</string>
   <key>NSBluetoothPeripheralUsageDescription</key><string>Switchblade lists your paired Bluetooth devices and connects or disconnects them locally.</string>
   <key>NSContactsUsageDescription</key><string>Switchblade searches your contacts and shows upcoming birthdays locally in memory.</string>
-  <key>NSPhotoLibraryUsageDescription</key><string>Switchblade shows Apple Photos search results and their thumbnails locally in memory.</string>
+  <key>NSPhotoLibraryUsageDescription</key><string>Switchblade searches your photos and shows their thumbnails. Nothing leaves this Mac.</string>
 </dict>
 </plist>
 PLIST

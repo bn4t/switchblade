@@ -6,12 +6,12 @@ priv fn photos_empty_state(p: PhotosState, query: str) -> EmptyState {
     let symbol = "photo.on.rectangle"
     let label = photos_access_label(p.status)
     let keys = if label.len() > 0 { "↵" } else { "" }
-    if p.in_flight { return EmptyState { symbol, headline: "Searching Photos…", message: "The first search can take a few seconds while Photos starts" } }
+    if p.in_flight { return EmptyState { symbol, headline: "Searching Photos…", message: "Looking through your library" } }
     match p.status {
-        PhotosStatus.NeedsAccess => EmptyState { symbol, headline: "Search your Apple Photos", message: "macOS asks twice: for your photo library, and to let Switchblade search in Photos", hint_label: label, hint_keys: keys }
+        PhotosStatus.NeedsAccess => EmptyState { symbol, headline: "Search your Apple Photos", message: "macOS asks once for your photo library. Searches stay on this Mac", hint_label: label, hint_keys: keys }
         PhotosStatus.LibraryDenied => EmptyState { symbol, headline: "Photos access is off", message: "Allow Switchblade in Privacy & Security › Photos", hint_label: label, hint_keys: keys }
-        PhotosStatus.AutomationDenied => EmptyState { symbol, headline: "Searching in Photos is off", message: "Turn on Photos under Switchblade in Privacy & Security › Automation", hint_label: label, hint_keys: keys }
-        PhotosStatus.Unavailable => EmptyState { symbol, headline: "Photos didn’t answer", message: "It may still be starting", hint_label: label, hint_keys: keys }
+        PhotosStatus.IndexDenied => EmptyState { symbol, headline: "Photo search needs one more switch", message: "Turn on Switchblade in Privacy & Security › Full Disk Access", hint_label: label, hint_keys: keys }
+        PhotosStatus.Unavailable => EmptyState { symbol, headline: "Couldn’t search your photos", message: "The library’s search index can’t be read right now", hint_label: label, hint_keys: keys }
         PhotosStatus.Unsupported => EmptyState { symbol, headline: "Photos search needs a Mac", message: "It uses Apple Photos" }
         PhotosStatus.Idle | PhotosStatus.Ready => if std.text.trim(query).len() == 0 {
             EmptyState { symbol, headline: "No photos yet", message: "Your newest photos show up here" }

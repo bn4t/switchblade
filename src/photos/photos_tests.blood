@@ -39,7 +39,7 @@ test "a Photos reply becomes dated items and an older or unreadable reply is ign
 test "each refusal says what is missing, and missing permission stops Root from asking again" {
     let cases: [(str, PhotosStatus, bool); 4] = [
         ("prompt", PhotosStatus.NeedsAccess, true), ("denied", PhotosStatus.LibraryDenied, true),
-        ("automation", PhotosStatus.AutomationDenied, true), ("unavailable", PhotosStatus.Unavailable, false),
+        ("files", PhotosStatus.IndexDenied, true), ("unavailable", PhotosStatus.Unavailable, false),
     ]
     for c in cases {
         let (why, status, blocked) = c
@@ -91,7 +91,7 @@ test "Root waits for a pause, asks once, and shows the answer" {
                 st.overrides.photos_in_search = true
                 app_photos_prepare_root(mut st, 1000)
                 let due = st.live.photos.due_ns
-                assert due == 1000 + PHOTOS_ROOT_DEBOUNCE_NS && photos_wait_ms(st, 5000, 1000) == 300
+                assert due == 1000 + PHOTOS_ROOT_DEBOUNCE_NS && photos_wait_ms(st, 5000, 1000) == 120
                 // Rebuilding for another reason neither restarts the wait nor sends early.
                 app_photos_prepare_root(mut st, 2000)
                 app_photos_tick(mut st, host, due - 1)

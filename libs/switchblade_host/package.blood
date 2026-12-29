@@ -89,7 +89,7 @@ Package {
                 "CoreBluetooth",
                 "ServiceManagement"
             ]
-            libs: []
+            libs: ["sqlite3"]
         }
         // The shared Linux archive is linked once, by the ui dependency.
         windows: Link {

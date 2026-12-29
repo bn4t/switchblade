@@ -19,7 +19,7 @@ pub const THUMB_PHOTO: u64 = 6
 pub const PHOTOS_OP_OPEN: u64 = 1
 pub const PHOTOS_OP_COPY: u64 = 2
 pub const PHOTOS_OP_LIBRARY_SETTINGS: u64 = 3
-pub const PHOTOS_OP_AUTOMATION_SETTINGS: u64 = 4
+pub const PHOTOS_OP_FILES_SETTINGS: u64 = 4
 
 /// `DesktopHost.app_lifecycle` operation codes: Quit, Force Quit, Restart, Hide, and Unhide.
 pub const APP_OP_QUIT: u64 = 1u64
